@@ -1,0 +1,24 @@
+# Fichiers du jeu : ne jamais les publier (propriété de Konami)
+game/
+*.afs
+
+# Sorties d'analyse et code traduit : dérivés du code du jeu, à ne pas publier non plus
+work/
+
+# Outils et SDK installés localement (se réinstallent avec la doc du README)
+vitasdk/
+tools/venv/
+tools/src/
+tools/tmp/
+tools/research/
+
+# Sorties de compilation
+**/build/
+*.vpk
+*.self
+*.velf
+*.elf
+
+# Caches de Python
+__pycache__/
+*.pyc

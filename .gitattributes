@@ -1,0 +1,8 @@
+# Fins de ligne : LF dans le dépôt et dans les fichiers extraits, quel que soit le réglage
+# core.autocrlf de la machine (les scripts bash ne supportent pas les CRLF).
+* text=auto eol=lf
+
+# Binaires
+*.exe binary
+*.png binary
+*.bmp binary

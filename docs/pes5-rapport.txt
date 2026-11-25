@@ -1,0 +1,87 @@
+Désassemblage de 7.1 Mo de code…
+
+== Fichier ===============================================================
+Chemin           : C:\Gxming\PS2VITA\game\PES5.exe
+Taille           : 10 174 464 octets
+SHA-256          : 12d992482e8938d181cc5007de950fa2c9f748124fbde105ff70a396b6fe2d62
+Produit          : Pro Evolution Soccer 5
+Éditeur          : KONAMI
+Version fichier  : 1, 0, 0, 1
+Version produit  : 1, 0, 0, 1
+Nom d'origine    : pes5.exe
+
+== En-tête ===============================================================
+Machine          : x86 32 bits (i386), PE32 (32 bits)
+Compilé le       : 2005-09-01 11:45 UTC (date déclarée dans l'exe)
+Éditeur de liens : 7.0 -> Visual Studio .NET 2002
+Builds MSVC      : 8444, 8755, 9044, 9162, 9178, 9210, 9466 (en-tête Rich)
+Type             : application graphique (GUI)
+ImageBase        : 0x00400000 (taille en mémoire 58 831 112 octets)
+Point d'entrée   : RVA 0x49E231, section .text
+Relocations      : non (adresse de chargement fixe)
+ASLR             : non
+Callbacks TLS    : non
+
+== Sections ==============================================================
+Nom               RVA   Taille mém.  Taille disque  Entropie  Droits
+.text      0x00001000     7 131 136      7 131 136      6.78  R-X
+.rdata     0x006CE000       260 518        262 144      5.54  R--
+.data      0x0070E000    51 419 284      2 760 704      2.71  RW-
+.data1     0x03818000         2 304          4 096      2.51  RW-
+.rsrc      0x03819000         8 456         12 288      4.91  R--
+
+== Protection / compression ==============================================
+Aucun indice connu trouvé.
+
+== Imports (241 fonctions, 11 DLL) =======================================
+Système Windows :
+  advapi32.dll (6) : RegCreateKeyExA, RegQueryValueExA, RegOpenKeyExA, RegOpenKeyA, RegCloseKey, RegSetValueExA
+  gdi32.dll (1) : GetDeviceCaps
+  kernel32.dll (131) : GetEnvironmentStringsW, GetProcessHeap, IsProcessorFeaturePresent, SetEnvironmentVariableA, CompareStringW, CompareStringA, GetLocaleInfoW, SetEndOfFile, GetSystemTimeAsFileTime, GetCurrentProcessId, IsValidCodePage, InterlockedExchange, GetACP, GetLocaleInfoA, GetVersionExA, CloseHandle, GetLastError, CreateMutexA, Sleep, FindClose, FindFirstFileA, FindNextFileA, FileTimeToSystemTime, DeleteFileA, RemoveDirectoryA, GetFileAttributesA, GetDriveTypeA, GetModuleFileNameA, GetFullPathNameA, SetCurrentDirectoryA, CreateDirectoryA, GetModuleHandleA, WaitForSingleObject, ReleaseMutex, ReleaseSemaphore, CreateSemaphoreA, SetPriorityClass, GetCurrentProcess, WaitForMultipleObjects, SetEvent, GetExitCodeThread, SetThreadPriority, CreateThread, CreateEventA, QueryPerformanceCounter, QueryPerformanceFrequency, SetLastError, IsBadWritePtr, IsBadReadPtr, InterlockedIncrement, InterlockedDecrement, ResetEvent, GetSystemInfo, VirtualFree, GetCurrentThreadId, VirtualAlloc, FreeLibrary, LoadLibraryA, SetFilePointer, ReadFile, GetFileSize, CreateFileA, GetProcAddress, MultiByteToWideChar, WideCharToMultiByte, InitializeCriticalSection, DeleteCriticalSection, EnterCriticalSection, LeaveCriticalSection, GetThreadPriority, GetCurrentThread, GetTickCount, MulDiv, OutputDebugStringA, WriteFile, lstrlenA, lstrcpyA, DebugBreak, FatalAppExitA, SetConsoleTitleA, AllocConsole, GetStdHandle, lstrcmpiA, lstrcatA, GetProfileIntA, ResumeThread, SuspendThread, PulseEvent, SetThreadAffinityMask, SetThreadPriorityBoost, HeapAlloc, HeapCreate, HeapDestroy, HeapFree, GetOverlappedResult, GetStartupInfoA, GetCommandLineA, RaiseException, RtlUnwind, ExitThread, TlsSetValue, TlsGetValue, ExitProcess, TerminateProcess, UnhandledExceptionFilter, FreeEnvironmentStringsA, GetEnvironmentStrings, FreeEnvironmentStringsW, GetLocalTime, SetHandleCount, GetFileType, TlsFree, TlsAlloc, GetOEMCP, GetCPInfo, HeapReAlloc, HeapSize, SetUnhandledExceptionFilter, GetTimeZoneInformation, LCMapStringA, LCMapStringW, GetStringTypeA, GetStringTypeW, IsBadCodePtr, SetStdHandle, FlushFileBuffers, VirtualProtect, VirtualQuery, GetUserDefaultLCID, EnumSystemLocalesA, IsValidLocale
+  ole32.dll (6) : CoTaskMemFree, CoCreateInstance, CoInitialize, CoUninitialize, CoFreeUnusedLibraries, CoTaskMemAlloc
+  shell32.dll (3) : SHGetMalloc, SHGetSpecialFolderLocation, SHGetPathFromIDListA
+  user32.dll (57) : SetRect, GetAsyncKeyState, GetKeyboardLayout, GetKeyboardState, GetQueueStatus, RegisterWindowMessageA, PostThreadMessageA, wsprintfA, MsgWaitForMultipleObjects, RegisterHotKey, SystemParametersInfoA, UnregisterHotKey, GetSystemMetrics, CreateWindowExA, AdjustWindowRectEx, MessageBoxA, PostMessageA, SetForegroundWindow, ShowWindow, FindWindowA, SendMessageA, DefWindowProcA, InvalidateRect, ShowCursor, PostQuitMessage, SetFocus, EndPaint, BeginPaint, RegisterClassExA, LoadIconA, UpdateWindow, LoadCursorA, DispatchMessageA, TranslateMessage, PeekMessageA, ReleaseDC, GetDC, EnumDisplaySettingsA, ScreenToClient, GetKeyState, WindowFromPoint, GetCursorPos, GetActiveWindow, CallWindowProcA, SetWindowLongA, AttachThreadInput, GetWindowThreadProcessId, RegisterDeviceNotificationA, GetClassLongA, GetWindowLongA, GetWindowRect, SetCursor, RedrawWindow, SetWindowPos, IsIconic, UnregisterDeviceNotification, GetForegroundWindow
+Graphismes :
+  d3d8.dll (1) : Direct3DCreate8
+Entrées :
+  dinput8.dll (1) : DirectInput8Create
+Réseau :
+  iphlpapi.dll (6) : SetIpForwardEntry, GetIpAddrTable, GetBestRoute, GetNetworkParams, GetAdaptersInfo, GetIpForwardTable
+  ws2_32.dll (24) : __WSAFDIsSet, select, connect, recv, WSAGetLastError, getsockname, inet_addr, recvfrom, send, closesocket, htons, sendto, inet_ntoa, WSAStartup, WSACleanup, gethostname, gethostbyname, WSAAsyncGetHostByName, htonl, bind, socket, ioctlsocket, setsockopt, ntohs
+Son et vidéo :
+  winmm.dll (5) : timeGetTime, timeBeginPeriod, timeKillEvent, timeSetEvent, timeEndPeriod
+Fonctions notables :
+  - CreateThread (threads)
+  - Direct3DCreate8 (Direct3D 8)
+  - DirectInput8Create (DirectInput 8)
+  - GetDriveTypeA (interrogation des lecteurs)
+  - GetProcAddress (résolution dynamique de fonctions)
+  - LoadLibraryA (chargement dynamique de DLL)
+  - QueryPerformanceCounter (chronométrage haute précision)
+  - timeGetTime (chronométrage (winmm))
+DLL citées dans l'exe mais pas importées (chargement dynamique probable) :
+  d3d8d.dll, mscoree.dll, oleaut32.dll
+
+== Code x86 (désassemblage linéaire, 1.8 s) ==============================
+Instructions          : 2 378 606 (+ 977 octets de données mêlées au code)
+x87 (flottants FPU)   : 113 946 (4.8 %)
+SSE / MMX             : 2 892 / 6 303
+Appels directs        : 176 625, vers environ 22 595 fonctions distinctes
+Appels d'API Windows  : 813 (via la table d'imports)
+Appels indirects      : 2 599   Sauts indirects : 4 431   ret : 57 116
+Instructions spéciales: cpuid x17, rdtsc x1
+(Estimations : le désassemblage linéaire peut prendre des données pour du code.)
+
+== Ce que ça implique pour un port Vita ==================================
+- Rendu Direct3D 8 : il faudra une couche de traduction Direct3D 8 vers vitaGL (Halo CE Vita a traité le même problème pour Direct3D 8).
+- Aucun indice de protection connu. Ce n'est pas une garantie, mais c'est bon signe.
+- Le programme interroge les lecteurs de disque (GetDriveType / GetVolumeInformation). La Vita n'a pas de lecteur : la couche Win32 du port devra répondre à ces appels.
+- Pas de relocations : le code suppose d'être chargé à l'adresse 0x400000. Comme dans repentogxm, il faudra placer le code et les données à cette adresse fixe (kubridge) ou traduire toutes les adresses.
+- Volume : environ 2 378 606 instructions x86 et environ 22 595 fonctions appelées directement. C'est l'ordre de grandeur du code à recompiler.
+- x87 : 4.8 % des instructions. Le recompilateur doit gérer la pile flottante x87 ; sa précision de 80 bits devient du 64 bits sur la Vita.
+- SIMD : 2 892 instructions SSE et 6 303 instructions MMX, à traduire vers NEON ou VFP (attention : NEON ne fait que de la simple précision).
+- Branchements indirects : 2 599 appels et 4 431 sauts (fonctions virtuelles C++, pointeurs de fonction, tables de switch). Le recompilateur aura besoin d'une table « adresse x86 vers fonction C ».
+- Instructions à remplacer : cpuid x17 (détection du processeur), rdtsc x1 (compteur de cycles, pour le chronométrage).
+- Compatibilité Windows : 204 fonctions système ou du runtime C importées, à réimplémenter ou à remplacer par des bouchons dans une couche Win32 minimale.
+
+Rapport JSON écrit dans C:\Gxming\PS2VITA\docs\pes5-rapport.json
