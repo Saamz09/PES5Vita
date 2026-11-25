@@ -12,8 +12,11 @@ Environnement VitaSDK + vitaGL natif Windows, utilisé depuis **Git Bash**. Pas 
 | `tools/src/vitaGL/` | sources de vitaGL, pour le recompiler avec d'autres options |
 | `tools/scripts/` | `inspect_pe.py` (analyse d'un exe Windows, voir plus bas) et script d'installation de VitaSDK adapté à cette machine |
 | `projects/hello_vitagl/` | projet test (CMake) : un triangle vitaGL qui tourne, START pour quitter |
-| `tools/research/` | dépôts tiers clonés pour étude (repentogxm, xboxrecomp) |
-| `tools/pe2xrecomp/` | adaptateur exe PC pour xboxrecomp : `run_disasm.py`, `run_recomp.py`, `split_c.py` |
+| `tools/research/` | dépôts tiers clonés (repentogxm, xboxrecomp) ; la chaîne de traduction utilise xboxrecomp (voir « Suivi de version ») |
+| `tools/pe2xrecomp/` | adaptateur exe PC pour xboxrecomp (`run_disasm.py`, `run_recomp.py`, `split_c.py`), passes sur le C traduit (`patch_c.py`, `x87_regs.py`, `regs_locaux.py`, `prof_marks.py`), test différentiel (`test_x87_regs.py`) ; chaîne complète : `rebuild_all.sh` |
+| `runtime/common/` | cœur commun au PC et à la Vita : registres, répartition, tas, son (DirectSound, DirectMusic, synthétiseur DLS), fonctions natives |
+| `runtime/port/` | couche Windows portable : fichiers, threads, fenêtre, Direct3D 8 sur OpenGL/vitaGL, DirectInput (voir `docs/portage-vita.md`) |
+| `runtime/vita/` | couche PS Vita (`build_vita.sh`), profileur, son et manette de la Vita |
 | `runtime/pc/` | runtime hôte Windows 32 bits pour le code traduit de PES5 (voir `docs/runtime-pc.md`) |
 | `work/` | sorties d'analyse, C traduit et `pes5_pc.exe` (dérivés du jeu, exclus de git) |
 | `docs/runtime-pc.md` | runtime PC : construction, fonctionnement, jalons |
@@ -25,6 +28,15 @@ Environnement VitaSDK + vitaGL natif Windows, utilisé depuis **Git Bash**. Pas 
 | `lancer_pes5_pc.cmd` | lance PES5 traduit sur PC (double-clic) ; journal dans `work/pes5/session.log`, F11 = capture |
 
 Paquets VitaSDK installés en plus du cœur : `vitaGL`, `vitaShaRK`, `libmathneon`, `SceShaccCgExt`, `taihen`, `sdl2_vitagl` (SDL2 avec rendu vitaGL, utile pour les ports PC).
+
+## Suivi de version
+
+Le dossier est un dépôt git local (branche `main`, depuis le 25 novembre 2026), sans dépôt distant.
+- **Versionnés** : le traducteur et ses passes (`tools/pe2xrecomp/`), les runtimes (`runtime/`), la documentation (`docs/`), les scripts et l'environnement (`env.sh`, `tools/scripts/`, `tools/bin/make.exe`).
+- **Jamais versionnés** (`.gitignore`) : les fichiers du jeu (`game/`, `*.afs`), propriété de Konami ; le code traduit et les sorties de travail (`work/`), dérivés du jeu ; le VitaSDK et les outils réinstallables (`vitasdk/`, `tools/venv/`, `tools/src/`, `tools/research/`) ; les sorties de compilation.
+- **xboxrecomp**, utilisé par la chaîne de traduction, n'est pas versionné ici. Il s'agit de la version publiée v0.17.0, sans modification locale : `git clone https://github.com/sp00nznet/xboxrecomp tools/research/xboxrecomp`, puis `git -C tools/research/xboxrecomp checkout 343b6d8`.
+- **Fins de ligne** : `.gitattributes` impose LF, quel que soit le réglage `core.autocrlf` de la machine. Les scripts bash ne supportent pas les CRLF.
+- Auteur des commits (réglage propre à ce dépôt) : `svmue <svmue@localhost>`.
 
 ## Utilisation
 
