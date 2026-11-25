@@ -4,9 +4,12 @@ chaque fonction feuille modifiée est compilée deux fois, avant et après la pa
 exécutée sur les mêmes registres, la même pile x87 et la même mémoire. Les résultats doivent
 être identiques au bit près.
 
-Usage (racine du projet, Git Bash), avec une copie du C prise juste avant la passe :
-    python -I tools/pe2xrecomp/test_x87_regs.py work/pes5/c/split_avant_x87 work/pes5/c/split [essais]
-    python -I tools/pe2xrecomp/test_x87_regs.py work/pes5/c/split_avant_regs work/pes5/c/split [essais]
+Usage (racine du projet, Git Bash), avec une copie du C prise juste avant la passe. Par
+exemple, pour une nouvelle passe nouvelle_passe.py (essais : 20 par fonction par défaut) :
+    cp -r work/pes5/c/split work/pes5/c/split_avant      # copie prise juste avant la passe
+    python -I tools/pe2xrecomp/nouvelle_passe.py work/pes5/c/split
+    python -I tools/pe2xrecomp/test_x87_regs.py work/pes5/c/split_avant work/pes5/c/split [essais]
+La copie (environ 240 Mo) peut être supprimée ensuite : rebuild_all.sh refait tout le C.
 
 - Fonctions testées : celles que la passe a modifiées et qui n'appellent rien (aucun appel,
   saut indirect ou boucle sur une ligne) : elles s'exécutent seules.
