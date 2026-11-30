@@ -1,9 +1,11 @@
 /* Démarrage commun de la couche portable (Vita et pes5_port.exe sur PC) : mémoire du
  * jeu, chargement de PES5.exe, imports, thread x86 virtuel, point d'entrée traduit.
  *
- * Arrêt à WinMain (étape 1) sauf si le fichier de travail « continuer » existe
- * (ux0:data/pes5/continuer sur la Vita, à côté de pes5_port.exe sur PC) ou si la
- * variable PES5_RUN_WINMAIN est définie (PC). */
+ * Le jeu entre dans WinMain, sauf si le fichier de travail « arret_winmain » existe
+ * (ux0:data/pes5/arret_winmain sur la Vita, à côté de pes5_port.exe sur PC) : arrêt juste
+ * avant, avec l'état des registres, pour le débogage du démarrage (étape 1 du portage).
+ * Jusqu'au 30 novembre 2026, c'était l'inverse (arrêt sauf fichier « continuer » ou
+ * variable PES5_RUN_WINMAIN) : une installation neuve s'arrêtait au démarrage. */
 #include "host_port.h"
 #include "host_pad.h"
 
@@ -79,9 +81,9 @@ void host_winmain_hook(void) {
     host_log("Temps écoulé depuis le lancement : %u ms", host_os_ticks_ms());
     host_dump_state();
     char path[512];
-    host_os_data_path("continuer", path, sizeof path);
-    if (host_os_stat(path, NULL, NULL) != 0 && !getenv("PES5_RUN_WINMAIN")) {
-        host_log("(%s absent : arrêt avant d'entrer dans WinMain)", path);
+    host_os_data_path("arret_winmain", path, sizeof path);
+    if (host_os_stat(path, NULL, NULL) == 0) {
+        host_log("(%s présent : arrêt avant d'entrer dans WinMain)", path);
         host_os_exit(0);
     }
     host_log("Entrée dans le vrai WinMain traduit...");

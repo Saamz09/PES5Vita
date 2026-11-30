@@ -20,6 +20,7 @@ Environnement VitaSDK + vitaGL natif Windows, utilisé depuis **Git Bash**. Pas 
 | `runtime/pc/` | runtime hôte Windows 32 bits pour le code traduit de PES5 (voir `docs/runtime-pc.md`) |
 | `work/` | sorties d'analyse, C traduit et `pes5_pc.exe` (dérivés du jeu, exclus de git) |
 | `docs/runtime-pc.md` | runtime PC : construction, fonctionnement, jalons |
+| `docs/installation.md` | **installer PES 5 sur la Vita à partir de sa propre copie du jeu** : environnement, traduction, paquet, données, commandes |
 | `docs/portage-vita.md` | portage Vita : mesures, plan et étapes |
 | `docs/adaptation-xboxrecomp.md` | adaptation de xboxrecomp et résultats sur PES5 |
 | `docs/PES5.md` | analyse de PES 5 et feuille de route |

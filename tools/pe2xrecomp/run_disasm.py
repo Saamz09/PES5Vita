@@ -31,7 +31,8 @@ def main() -> int:
     if "--seeds" in sys.argv[3:]:
         path = sys.argv[sys.argv.index("--seeds") + 1]
         if os.path.exists(path):
-            seeds = sorted({int(l.strip(), 16) for l in open(path, encoding="utf-8") if l.strip()})
+            seeds = sorted({int(l.strip(), 16) for l in open(path, encoding="utf-8")
+                            if l.strip() and not l.lstrip().startswith("#")})
         print(f"Points d'entrée observés : {len(seeds)} ({', '.join(hex(s) for s in seeds[:10])})")
     os.makedirs(out_dir, exist_ok=True)
 

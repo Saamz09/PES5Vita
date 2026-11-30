@@ -2,11 +2,12 @@
 # Utilisation, dans chaque nouveau terminal Git Bash :
 #   source /c/Gxming/PS2VITA/env.sh
 
-PS2VITA_ROOT="/c/Gxming/PS2VITA"
+# Racine du projet : le dossier de ce fichier (le projet peut être placé n'importe où).
+PS2VITA_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Chemin au format C:/... : il est compris à la fois par les outils natifs Windows
 # (cmake.exe, arm-vita-eabi-gcc.exe) et par les outils MSYS (make, cp, sh).
-export VITASDK="C:/Gxming/PS2VITA/vitasdk"
+export VITASDK="$(cygpath -m "$PS2VITA_ROOT/vitasdk")"
 
 # Ordre : outils VitaSDK, puis make (tools/bin), puis cmake + ninja (tools/venv).
 export PATH="$PS2VITA_ROOT/vitasdk/bin:$PS2VITA_ROOT/tools/bin:$PS2VITA_ROOT/tools/venv/Scripts:$PATH"

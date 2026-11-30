@@ -7,12 +7,19 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 PY="tools/venv/Scripts/python.exe -I"
 W=work/pes5
+mkdir -p $W
+
+# Points d'entrée observés : la liste versionnée (tools/pe2xrecomp/seeds_observed.txt), plus
+# les adresses que le runtime PC a notées depuis dans work/pes5/seeds_observed.txt.
+SEEDS=$W/seeds_tous.txt
+{ cat tools/pe2xrecomp/seeds_observed.txt; [ -f $W/seeds_observed.txt ] && cat $W/seeds_observed.txt || true; } \
+  | tr -d '\r' | sed -e '/^#/d' -e '/^[[:space:]]*$/d' | tr 'a-f' 'A-F' | sed 's/^0X/0x/' | sort -u > $SEEDS
 
 if [ "${SKIP_DISASM:-0}" = "1" ]; then
   echo "== 1/5 Désassemblage : sauté (SKIP_DISASM=1, sortie existante réutilisée) =="
 else
   echo "== 1/5 Désassemblage =="
-  $PY tools/pe2xrecomp/run_disasm.py game/PES5.exe $W/disasm --seeds $W/seeds_observed.txt > $W/disasm.log 2>&1
+  $PY tools/pe2xrecomp/run_disasm.py game/PES5.exe $W/disasm --seeds $SEEDS > $W/disasm.log 2>&1
   tail -3 $W/disasm.log
 fi
 

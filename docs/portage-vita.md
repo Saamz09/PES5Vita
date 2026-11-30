@@ -79,7 +79,7 @@ Installation sur la Vita (HENkaku/Enso + VitaShell) :
 3. lancer la bulle « PES 5 - portage ». Rien ne s'affiche encore : le programme s'arrête à `WinMain` et rend la main ;
 4. lire `ux0:data/pes5/journal.txt` avec VitaShell (ou le copier sur le PC). Si l'étape est atteinte, il contient `=== JALON VITA ATTEINT : WinMain(...)`.
 
-Pour aller au-delà de `WinMain` lors des étapes suivantes : créer un fichier vide `ux0:data/pes5/continuer`.
+Pour aller au-delà de `WinMain` lors des étapes suivantes : créer un fichier vide `ux0:data/pes5/continuer`. *Depuis le 30 novembre 2026, c'est l'inverse : le jeu démarre normalement, et un fichier `ux0:data/pes5/arret_winmain` l'arrête juste avant `WinMain`, pour le débogage ; `continuer` ne sert plus.*
 
 ### Résultat sur une vraie Vita ✅ (17 novembre 2026)
 
