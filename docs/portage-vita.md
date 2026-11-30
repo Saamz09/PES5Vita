@@ -187,7 +187,15 @@ Ce qui a changé :
 - **« Pas assez d'espace sur le disque dur »** : ce message venait d'un bug de chemins. Pour `C:` seul, `win_normalize` lisait au-delà de la chaîne ; la création du dossier de sauvegarde, faite élément par élément depuis le lecteur, échouait. Le dossier `autres/C` représente maintenant la racine du lecteur.
 - **Journal** : une ligne identique n'est plus écrite que trois fois. Pendant un chargement, le jeu répétait `LoadLibraryA("d3d8.dll")` des centaines de fois, soit une centaine de lignes par seconde écrites sur la carte, alors que l'image restait figée plus de 12 s. Le gain sur ce chargement reste à mesurer.
 
-Boutons : ✕ ○ □ △, L, R, Select, Start, croix et sticks correspondent à leurs équivalents PS2. **L2, R2, L3 et R3 n'ont pas encore de place** sur la Vita.
+Boutons : ✕ ○ □ △, L, R, Select, Start, croix et sticks correspondent à leurs équivalents PS2.
+
+**L2, R2, L3 et R3** (30 novembre 2026, `runtime/vita/host_pad_vita.c`) : la Vita n'a ni gâchettes ni clics de sticks. `settings.dat` associe déjà L2/R2 aux gâchettes (axe Z, comme une manette Xbox 360) et L3/R3 aux clics des sticks. Sur la Vita, ces commandes viennent des surfaces tactiles :
+- **L2 / R2** : surface tactile arrière, moitié gauche / moitié droite ;
+- **L3 / R3** : coins bas de l'écran tactile, à gauche / à droite (15 % de la largeur, 25 % de la hauteur) ;
+- un fichier `ux0:data/pes5/tactile_arriere_off.txt` coupe la surface arrière, si elle se déclenche en tenant la console ;
+- le journal indique le réglage au démarrage, puis la première utilisation de chacune des quatre commandes.
+
+**Diagnostics** (30 novembre 2026) : `captures.txt` est renommé en `captures.txt.desactive` sur la Vita. Ces captures BMP bloquaient le jeu de 0,4 à 1,8 s chacune ; remettre le nom d'origine les réactive.
 
 ## La 3D des matchs ✅ (18 novembre 2026)
 

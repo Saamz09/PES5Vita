@@ -74,7 +74,7 @@ $CC -Wl,-q -o $OUT/pes5.elf $OBJ/rt_*.o $OBJ/entry_hooked.o $OBJS $OBJ/dispatch_
     -lvitaGL -lvitashark -lSceShaccCgExt -lmathneon -lSceShaccCg_stub -ltaihen_stub -lSceKernelDmacMgr_stub \
     -lSceGxm_stub -lSceDisplay_stub -lSceCommonDialog_stub -lSceAppMgr_stub -lSceAppUtil_stub -lSceCtrl_stub \
     -lSceLibKernel_stub -lSceSysmem_stub -lSceKernelThreadMgr_stub -lSceProcessmgr_stub \
-    -lSceIofilemgr_stub -lSceRtc_stub -lScePower_stub -lSceAudio_stub -lstdc++ -Wl,--whole-archive -lpthread -Wl,--no-whole-archive -lm -lc
+    -lSceIofilemgr_stub -lSceRtc_stub -lScePower_stub -lSceAudio_stub -lSceTouch_stub -lstdc++ -Wl,--whole-archive -lpthread -Wl,--no-whole-archive -lm -lc
 arm-vita-eabi-size $OUT/pes5.elf
 
 echo "Paquet .vpk..."
