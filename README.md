@@ -33,7 +33,7 @@ Paquets VitaSDK installés en plus du cœur : `vitaGL`, `vitaShaRK`, `libmathneo
 
 ## Suivi de version
 
-Le dossier est un dépôt git local (branche `main`, depuis le 25 novembre 2026), sans dépôt distant.
+Le dossier est un dépôt git (branche `main`, depuis le 25 novembre 2026). Il est publié depuis le 1er décembre 2026 sur GitHub, en dépôt **privé** : https://github.com/Saamz09/PES5Vita (dépôt distant `origin`).
 - **Versionnés** : le traducteur et ses passes (`tools/pe2xrecomp/`), les runtimes (`runtime/`), la documentation (`docs/`), les scripts et l'environnement (`env.sh`, `tools/scripts/`, `tools/bin/make.exe`).
 - **Jamais versionnés** (`.gitignore`) : les fichiers du jeu (`game/`, `*.afs`), propriété de Konami ; le code traduit et les sorties de travail (`work/`), dérivés du jeu ; le VitaSDK et les outils réinstallables (`vitasdk/`, `tools/venv/`, `tools/src/`, `tools/research/`) ; les sorties de compilation.
 - **xboxrecomp**, utilisé par la chaîne de traduction, n'est pas versionné ici. Il s'agit de la version publiée v0.17.0, sans modification locale : `git clone https://github.com/sp00nznet/xboxrecomp tools/research/xboxrecomp`, puis `git -C tools/research/xboxrecomp checkout 343b6d8`.

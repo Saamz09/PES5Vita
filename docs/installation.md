@@ -46,8 +46,8 @@ Les étapes 2 à 5 décrivent ce que fait le script : elles servent à le faire 
 Toutes les commandes se tapent dans **Git Bash**, à la racine du projet.
 
 ```bash
-# Le projet
-git clone <adresse du dépôt> PS2VITA && cd PS2VITA
+# Le projet (dépôt privé : il faut y avoir été invité)
+git clone https://github.com/Saamz09/PES5Vita PS2VITA && cd PS2VITA
 
 # Le traducteur xboxrecomp, version 0.17.0 (utilisé sans modification)
 git clone https://github.com/sp00nznet/xboxrecomp tools/research/xboxrecomp
