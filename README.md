@@ -92,7 +92,7 @@ The step-by-step guide, to build by hand or to understand an error, is [docs/ins
    - `PES5.exe`, the same exe as in `game/` (the game reads its data from it);
    - the `dat/` folder from the PC installation, with at least the files below.
 3. Check that `ur0:data/libshacccg.suprx` is there.
-4. Start **ProEvoSoccer5Vita** from the LiveArea.
+4. Start **ProEvoSoccer5** from the LiveArea.
 
 ### Game files
 
