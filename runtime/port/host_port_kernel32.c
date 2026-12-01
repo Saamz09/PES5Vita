@@ -372,12 +372,23 @@ void host_port_thread_register(uint32_t start) {
 /* Temps passé à attendre par le thread principal (mesures par image, host_port_d3d8_dev.c). */
 static uint64_t s_main_wait_ticks, s_main_wait_total;
 static uint32_t s_main_waits;
-static void count_wait(uint64_t t0) {
+/* Attente la plus longue depuis le dernier relevé (détail des images longues). */
+static uint64_t s_wait_max;
+static const char *s_wait_max_what;
+static uint32_t s_wait_max_arg, s_wait_max_ret;
+static void count_wait(uint64_t t0, const char *what, uint32_t arg) {
     if (s_thr_slot != 1) return;
     uint64_t d = host_os_perf_counter() - t0;
     s_main_wait_ticks += d;
     s_main_wait_total += d;
     s_main_waits++;
+    if (d > s_wait_max) { s_wait_max = d; s_wait_max_what = what; s_wait_max_arg = arg; s_wait_max_ret = MEM32(g_esp); }
+}
+uint64_t host_port_wait_max(const char **what, uint32_t *arg, uint32_t *ret) {
+    uint64_t m = s_wait_max;
+    *what = s_wait_max_what ? s_wait_max_what : "-"; *arg = s_wait_max_arg; *ret = s_wait_max_ret;
+    s_wait_max = 0;
+    return m;
 }
 /* Diagnostic : PES5_TRACE_WAITS=<image>[,<image>…] (sur la Vita : le fichier attentes.txt du
  * dossier des données, mêmes nombres) journalise 40 attentes du thread principal à partir de
@@ -460,7 +471,9 @@ static void w_EnterCriticalSection(void) {
     HostLock *l = cs_lock(p, 0);
     if (!host_lock_try(l)) {                /* le plus souvent libre : pas de coût de suivi */
         thr_state("attend la section critique", p, 0);
+        uint64_t t0 = host_os_perf_counter();
         host_lock_enter(l);
+        count_wait(t0, "EnterCriticalSection", p);
         thr_state(NULL, 0, 0);
     }
     MEM32(p + 8) += 1;
@@ -488,7 +501,7 @@ static void w_Sleep(void) {
     thr_state("Sleep", ARG(0), ARG(0) != 0);
     uint64_t t0 = host_os_perf_counter();
     host_os_sleep_ms(ARG(0));
-    if (ARG(0)) count_wait(t0);
+    if (ARG(0)) count_wait(t0, "Sleep", ARG(0));
     trace_wait("Sleep", ARG(0), 0, t0);
     thr_state(NULL, 0, 0);
     STDCALL_RET(1, 0);
@@ -640,7 +653,7 @@ static uint32_t wait_objects(uint32_t n, uint32_t handles, int all, uint32_t tim
         uint32_t left = timeout == 0xFFFFFFFFu ? 50u : timeout - spent;
         host_os_wait_wake(gen, left > 50u ? 50u : left ? left : 1u);
     }
-    count_wait(t0);
+    count_wait(t0, n == 1 ? "WaitForSingleObject" : "WaitForMultipleObjects", n ? MEM32(handles) : 0);
     trace_wait(n == 1 ? "WaitForSingleObject" : "WaitForMultipleObjects", n ? MEM32(handles) : 0, timeout, t0);
     wait_register(n, handles, seen, -1);
     thr_state(NULL, 0, 0);

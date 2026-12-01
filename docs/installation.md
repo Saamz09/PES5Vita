@@ -123,7 +123,7 @@ Le résultat est `work/pes5/vita/pes5.vpk`, dont l'identifiant est `PESV00005`. 
 | `f_sound.afs`, `f_text.afs` | français |
 | `e_sound.afs`, `e_text.afs` | anglais |
 | `g_*`, `i_*`, `s_*` | allemand, italien, espagnol (facultatifs) |
-| `opmov` | vidéo d'intro : pas encore jouée ; à copier quand même, le jeu sans ce fichier n'a pas été essayé |
+| `opmov` | vidéo d'intro : jamais jouée sur la Vita ; à copier quand même, le jeu sans ce fichier n'a pas été essayé |
 
 3. Vérifier la présence de `ur0:data/libshacccg.suprx`.
 
@@ -173,7 +173,7 @@ Un fichier de ce nom dans `ux0:data/pes5/`, même vide, change le comportement s
 ## Ce qui ne fonctionne pas encore
 
 Voir `docs/portage-vita.md` pour le détail :
-- la vidéo d'intro, sautée ;
+- la vidéo d'intro, sautée (abandonnée : elle ne sera pas jouée) ;
 - le jeu en ligne, désactivé ;
 - quelques brefs arrêts aux changements de scène pendant les matchs, au moment des chargements.
 

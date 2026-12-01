@@ -8,7 +8,9 @@
  * pas se caler sur le rythme du jeu) et compte les adresses. Les fonctions de la couche hôte
  * appelées par le jeu (Direct3D, fichiers…) apparaissent sous leur adresse 0xFE…… avec leur nom.
  * Les échantillons « match » sont ceux des fenêtres de 300 images où le jeu dessine plus de
- * 100 fois par shader par image. Le classement est réécrit toutes les 10 s dans
+ * 100 fois par shader par image ; les échantillons « image longue » sont ceux du match pris
+ * alors que l'image en cours dure déjà depuis plus de 40 ms (brefs arrêts). Le classement,
+ * par échantillons d'images longues puis de match, est réécrit toutes les 10 s dans
  * ux0:data/pes5/profil.txt. */
 #include "host.h"
 #include "host_os.h"
@@ -23,23 +25,25 @@ void host_profile_start(void *game_cpu);
 #include <psp2/io/fcntl.h>
 
 extern volatile uint32_t g_pes5_vs_draws;          /* host_port_d3d8_dev.c */
+extern volatile uint64_t g_pes5_present_t;         /* idem : horloge au dernier Present */
 const char *host_import_name_for(uint32_t va);     /* host_port_imports.c */
 
 #define NSLOT 16384u
-typedef struct { uint32_t va, all, match; } Entry;
+typedef struct { uint32_t va, all, match, longue; } Entry;
 static Entry s_tab[NSLOT];
 static Entry s_sorted[NSLOT];
 static volatile const char *s_cpu;
-static uint32_t s_all, s_match, s_none;
+static uint32_t s_all, s_match, s_longue, s_none;
 static char s_buf[96 << 10];
 
-static void count(uint32_t va, int match) {
+static void count(uint32_t va, int match, int longue) {
     uint32_t k = (va * 2654435761u) >> 18;
     for (uint32_t n = 0; n < NSLOT; n++, k = (k + 1) & (NSLOT - 1)) {
         if (s_tab[k].va == va || !s_tab[k].va) {
             s_tab[k].va = va;
             s_tab[k].all++;
             if (match) s_tab[k].match++;
+            if (longue) s_tab[k].longue++;
             return;
         }
     }
@@ -47,6 +51,7 @@ static void count(uint32_t va, int match) {
 
 static int by_match(const void *a, const void *b) {
     const Entry *x = a, *y = b;
+    if (x->longue != y->longue) return x->longue > y->longue ? -1 : 1;
     if (x->match != y->match) return x->match > y->match ? -1 : 1;
     return x->all > y->all ? -1 : x->all < y->all;
 }
@@ -57,16 +62,18 @@ static void dump(void) {
         if (s_tab[k].va) s_sorted[n++] = s_tab[k];
     qsort(s_sorted, n, sizeof(Entry), by_match);
     size_t len = (size_t)snprintf(s_buf, sizeof s_buf,
-        "# %u échantillons, dont %u en match ; %u hors du code traduit\n"
-        "# adresse, échantillons en match, %% du match, %% cumulé, échantillons au total, nom (couche hôte)\n",
-        s_all, s_match, s_none);
+        "# %u échantillons, dont %u en match et %u pendant des images longues du match ; %u hors du code traduit\n"
+        "# adresse, échantillons d'images longues, %% des images longues, %% cumulé, échantillons en match, "
+        "%% du match, échantillons au total, nom (couche hôte)\n",
+        s_all, s_match, s_longue, s_none);
     uint32_t cum = 0;
     for (uint32_t i = 0; i < n && i < 600 && len < sizeof s_buf - 200; i++) {
-        cum += s_sorted[i].match;
+        cum += s_sorted[i].longue;
         const char *name = s_sorted[i].va >= 0xFE000000u ? host_import_name_for(s_sorted[i].va) : NULL;
-        len += (size_t)snprintf(s_buf + len, sizeof s_buf - len, "%08X %u %.2f %.2f %u %s\n", s_sorted[i].va,
-                                s_sorted[i].match, s_match ? 100.0 * s_sorted[i].match / s_match : 0.0,
-                                s_match ? 100.0 * cum / s_match : 0.0, s_sorted[i].all, name ? name : "");
+        len += (size_t)snprintf(s_buf + len, sizeof s_buf - len, "%08X %u %.2f %.2f %u %.2f %u %s\n", s_sorted[i].va,
+                                s_sorted[i].longue, s_longue ? 100.0 * s_sorted[i].longue / s_longue : 0.0,
+                                s_longue ? 100.0 * cum / s_longue : 0.0, s_sorted[i].match,
+                                s_match ? 100.0 * s_sorted[i].match / s_match : 0.0, s_sorted[i].all, name ? name : "");
     }
     SceUID fd = sceIoOpen("ux0:data/pes5/profil.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
     if (fd >= 0) {
@@ -85,9 +92,12 @@ static int sampler(SceSize args, void *argp) {
         sceKernelDelayThread(500u + (rnd >> 22) % 1000u);
         uint32_t va = *(volatile const uint32_t *)(s_cpu + 376);
         int match = g_pes5_vs_draws > 100;
+        uint64_t t0 = g_pes5_present_t;
+        int longue = match && t0 && sceKernelGetProcessTimeWide() - t0 > 40000u;
         s_all++;
         if (match) s_match++;
-        if (va) count(va, match);
+        if (longue) s_longue++;
+        if (va) count(va, match, longue);
         else s_none++;
         if (sceKernelGetProcessTimeWide() >= next) {
             dump();

@@ -1702,10 +1702,61 @@ void host_native_selftest(void);
 #endif
 void host_heap_report(void);
 static uint64_t s_buf_bytes;           /* tampons de sommets et d'indices vivants */
+/* Images longues : chaque image de plus de 50 ms (3 tranches de 1/60 s) est détaillée dans
+ * le journal, 3000 lignes au plus :
+ * - lectures de fichiers, tous threads confondus (la plus longue : fichier et adresse de
+ *   retour dans le jeu) ;
+ * - attentes du thread du jeu (la plus longue : fonction, objet, adresse de retour) ;
+ * - attente du fil de rendu, enregistrement des dessins ;
+ * - le reste : code du jeu, et lectures faites par le thread du jeu lui-même ;
+ * - côté fil de rendu, le temps passé à envoyer des textures.
+ * « match » : plus de 100 dessins par shader et par image sur la fenêtre précédente.
+ * Résultat (1er décembre 2026, docs/portage-vita.md) : presque tout le temps des images
+ * longues est du code du jeu (conversion des textures au format PS2 au chargement). */
+uint64_t host_port_wait_total(void);
+uint64_t host_port_wait_max(const char **what, uint32_t *arg, uint32_t *ret);
+void host_port_lectures(uint64_t *ticks, uint64_t *octets, uint32_t *n);
+uint64_t host_port_lecture_max(const char **nom, uint32_t *octets, uint32_t *ret);
+/* Horloge (host_os_perf_counter) au dernier Present : le profileur de la Vita classe à part
+ * les échantillons pris pendant une image déjà longue de plus de 40 ms. */
+volatile uint64_t g_pes5_present_t;
+static void image_longue(void) {
+    static uint64_t t_prec, att_prec, fw_prec, rec_prec, lt_prec, lo_prec, tex_prec;
+    static uint32_t ln_prec, lignes;
+    uint64_t t = host_os_perf_counter(), att = host_port_wait_total(), lt, lo;
+    uint64_t tex = __atomic_load_n(&s_st[ST_TEX], __ATOMIC_RELAXED);
+    uint32_t ln, warg, wret, loct, lret;
+    const char *wwhat, *lnom;
+    host_port_lectures(&lt, &lo, &ln);
+    uint64_t wmax = host_port_wait_max(&wwhat, &warg, &wret);
+    uint64_t lmax = host_port_lecture_max(&lnom, &loct, &lret);
+    double ms = 1000.0 / (double)host_os_perf_frequency();
+    double d = (double)(t - t_prec) * ms;
+    if (t_prec && d > 50.0 && lignes < 3000) {
+        lignes++;
+        double a = (double)(att - att_prec) * ms, fw = (double)(s_front_wait - fw_prec) * ms;
+        double rec = (double)(s_front_rec - rec_prec) * ms;
+        char lect[160] = "aucune";
+        if (ln != ln_prec)
+            snprintf(lect, sizeof lect, "%.1f ms (%u, %llu Ko ; la plus longue %.1f ms, %u Ko de %s, depuis 0x%08X)",
+                     (double)(lt - lt_prec) * ms, ln - ln_prec, (unsigned long long)((lo - lo_prec) >> 10),
+                     (double)lmax * ms, loct >> 10, lnom, lret);
+        host_log("  image longue %u : %.0f ms ; lectures : %s ; attentes %.1f ms (la plus longue : %s(0x%X) %.1f ms, "
+                 "depuis 0x%08X) ; attente du rendu %.1f ; enregistrement %.1f ; reste %.1f ms ; rendu : textures %.1f ms ; "
+                 "tranches %u, partie %u, match %u", D.frames, d, lect, a, wwhat, warg, (double)wmax * ms, wret, fw, rec,
+                 d - a - fw - rec, (double)(tex - tex_prec) * ms, MEM32(0xE953CC), MEM32(0xB0E1D8), g_pes5_vs_draws > 100);
+        if (lignes == 3000) host_log("  (images longues : 3000 lignes, les suivantes sont omises)");
+    }
+    t_prec = t; att_prec = att; fw_prec = s_front_wait; rec_prec = s_front_rec;
+    lt_prec = lt; lo_prec = lo; ln_prec = ln; tex_prec = tex;
+    g_pes5_present_t = t;
+}
+
 static void dv_Present(void) {
     check_thread();
     if (s_nshots < 0) load_shots();
     D.frames++;
+    image_longue();
 #if !defined(__vita__)
     if (D.frames == 30 && getenv("PES5_NATIVE_TEST")) host_native_selftest();
     /* Essai : PES5_RALENTIR=<ms>[@<image>] allonge chaque image affichée (attente active),

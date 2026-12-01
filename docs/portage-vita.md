@@ -512,6 +512,25 @@ Côté Direct3D, `DrawIndexedPrimitive` (3,0 %) et `SetVertexShaderConstant` (2,
 - Vitesse : 60,0 tours/s en médiane, 58,5 en moyenne.
 - Ce qui reste : 25 fenêtres sur 149 sous 57 tours/s. Le jeu n'y calcule qu'à 60-90 % : la plupart des images y prennent une tranche, mais 3 à 8 images par fenêtre en prennent 4 ou plus. Ces arrêts coïncident avec des envois de textures (2 à 4 ms par image côté rendu, contre 0,2) : ce sont des changements de scène où le jeu charge des données. Le saut d'images étant limité à 2, ces arrêts font perdre des pas. C'est la piste suivante : les lectures de fichiers et l'envoi des textures pendant le match.
 
+## Brefs arrêts et scènes lourdes : diagnostic (1er décembre 2026)
+
+**Images longues** (`host_port_d3d8_dev.c`, toujours actif) : chaque image de plus de 50 ms est détaillée dans le journal, sur une ligne « image longue ». La ligne donne les lectures de fichiers (la plus longue : fichier, taille, adresse dans le jeu), les attentes du thread du jeu (y compris les sections critiques), l'attente du fil de rendu et les textures envoyées. Le coût est d'une lecture d'horloge par image.
+
+**Résultat** (`journal_longues1`, un match d'environ 6 minutes) : 83 images longues en match, dont 38 de 50 à 100 ms, 27 de 0,1 à 0,3 s et 18 de 0,3 à 1 s.
+- Les lectures pèsent peu : 0,4 s en tout, par blocs de 16 à 100 Ko dans `0_SOUND.AFS` et `0_TEXT.AFS`. Les attentes ne pèsent presque rien.
+- Le reste, 18,4 s, est du calcul du thread du jeu, sans aucune pause. Le temps de calcul des threads ne le montrait pas : la Vita ne le met à jour qu'au moment où un thread cède son cœur (`journal_longues2`).
+
+**Profil des images longues** (profileur, colonne « images longues » : échantillons du match pris pendant une image qui dure déjà depuis plus de 40 ms ; `vita_profil/profil_longues1.txt`) :
+- `0042F740` (12 %) remet en lignes une texture 8 bits stockée par blocs de 16×16 (format PS2), octet par octet, avec la table 0xB12FE8 ;
+- `0042C360` (7,5 %) convertit une texture à palette en 32 bits ; la palette est préparée par `0042B9A0` ;
+- `00640690` (4,5 %) fait des calculs x87 ; `IDirect3DTexture8::LockRect` et `UnlockRect` font 4 %.
+
+Ce sont des conversions de textures au chargement, pendant les changements de scène. Des versions natives de `0042F740` et `0042C360` réduiraient les arrêts d'environ 15 à 20 %, sans les supprimer. Elles ne sont pas écrites : ces arrêts gênent peu, et la plupart durent moins de 0,3 s.
+
+**Scènes lourdes** : le profil du match est très étalé. La fonction la plus coûteuse (`0041A8B0`) ne pèse que 3,6 %, et il faut 51 fonctions pour la moitié du temps. Essai : les 553 fonctions les plus utilisées, regroupées en 1,4 Mo au début du code (sections `.text.sorted.*`), au lieu d'être éparpillées dans 29 Mo. Le résultat n'est pas mesurable : 23 % des fenêtres du match sous 57 images/s (`journal_chaudes2`), contre 14 à 30 % avant selon les matchs. L'essai a été retiré. Au passage, l'option `--section-ordering-file` de ld fait échouer `vita-elf-create` sans message.
+
+**Vidéo d'intro** : abandonnée. Elle reste sautée.
+
 ## Matériel d'essai
 
 Il faut une Vita avec HENkaku/Enso (homebrew) et VitaShell pour installer le `.vpk`, ainsi que les données du jeu copiées sur la carte. L'émulateur Vita3K peut servir pour les premières étapes, mais ses performances ne disent rien de celles de la vraie console.

@@ -79,7 +79,38 @@ void host_port_map_path(const char *win, char *host, size_t size) {
 
 #define MAX_FILES 256
 #define FILE_BASE 0x00100000u
-static struct { int used; intptr_t fd; } s_files[MAX_FILES];
+static struct { int used; intptr_t fd; char nom[24]; } s_files[MAX_FILES];
+
+/* Mesure des lectures (tous les threads), pour le détail des images longues
+ * (host_port_d3d8_dev.c) : totaux cumulés, et la lecture la plus longue depuis le
+ * dernier relevé. Diagnostic seulement : les écarts entre threads sont sans importance. */
+static uint64_t s_lect_ticks, s_lect_octets, s_lect_max;
+static uint32_t s_lect_n, s_lect_max_octets, s_lect_max_ret;
+static char s_lect_max_nom[24];
+static void compte_lecture(uint64_t t0, int32_t got, int i) {
+    uint64_t d = host_os_perf_counter() - t0;
+    __atomic_fetch_add(&s_lect_ticks, d, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&s_lect_octets, (uint64_t)(got > 0 ? got : 0), __ATOMIC_RELAXED);
+    __atomic_fetch_add(&s_lect_n, 1u, __ATOMIC_RELAXED);
+    if (d > s_lect_max) {
+        s_lect_max = d;
+        s_lect_max_octets = (uint32_t)(got > 0 ? got : 0);
+        s_lect_max_ret = MEM32(g_esp);
+        memcpy(s_lect_max_nom, s_files[i].nom, sizeof s_lect_max_nom);
+    }
+}
+void host_port_lectures(uint64_t *ticks, uint64_t *octets, uint32_t *n) {
+    *ticks = __atomic_load_n(&s_lect_ticks, __ATOMIC_RELAXED);
+    *octets = __atomic_load_n(&s_lect_octets, __ATOMIC_RELAXED);
+    *n = __atomic_load_n(&s_lect_n, __ATOMIC_RELAXED);
+}
+/* Lecture la plus longue depuis l'appel précédent (remise à zéro). */
+uint64_t host_port_lecture_max(const char **nom, uint32_t *octets, uint32_t *ret) {
+    uint64_t m = s_lect_max;
+    *nom = s_lect_max_nom; *octets = s_lect_max_octets; *ret = s_lect_max_ret;
+    s_lect_max = 0;
+    return m;
+}
 
 #define STD_IN_H  0x0000F000u
 #define STD_OUT_H 0x0000F001u
@@ -160,6 +191,10 @@ static void w_CreateFileA(void) {
     if (i == MAX_FILES) host_fatal("trop de fichiers ouverts");
     s_files[i].used = 1;
     s_files[i].fd = fd;
+    {   const char *b = name;
+        for (const char *p = name; *p; p++) if (*p == '\\' || *p == '/') b = p + 1;
+        snprintf(s_files[i].nom, sizeof s_files[i].nom, "%s", b);
+    }
     host_lock_leave(s_lock);
     if (s_trace || write) host_log("  CreateFileA(\"%s\", %s) -> %s", name, write ? "écriture" : "lecture", host);
     host_port_set_last_error(err);
@@ -177,8 +212,10 @@ static void w_ReadFile(void) {
     uint32_t h = ARG(0), buf = ARG(1), n = ARG(2), pread = ARG(3), ovl = ARG(4);
     int i = file_index(h);
     if (i < 0) { host_port_set_last_error(ERROR_INVALID_HANDLE_); STDCALL_RET(5, PORT_FALSE); return; }
+    uint64_t t0 = host_os_perf_counter();
     if (ovl) host_os_seek(s_files[i].fd, ovl_offset(ovl), SEEK_SET);
     int32_t got = host_os_read(s_files[i].fd, G2H(buf), n);
+    compte_lecture(t0, got, i);
     if (got < 0) { host_port_set_last_error(30u /* ERROR_READ_FAULT */); STDCALL_RET(5, PORT_FALSE); return; }
     if (pread) MEM32(pread) = (uint32_t)got;
     if (ovl) ovl_done(ovl, (uint32_t)got);
