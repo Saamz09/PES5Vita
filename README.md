@@ -7,7 +7,7 @@ Environnement VitaSDK + vitaGL natif Windows, utilisé depuis **Git Bash**. Pas 
 | Dossier | Contenu |
 |---|---|
 | `vitasdk/` | VitaSDK série 2026.08 (GCC 15.2, newlib, vita-headers), géré par `vdpm` |
-| `tools/bin/make.exe` | GNU make 4.4.1 (paquet officiel MSYS2) |
+| `tools/bin/make.exe` | GNU make 4.4.1 (paquet officiel MSYS2), sous licence GPL version 3 ou ultérieure ; sources : voir « Logiciels tiers » plus bas |
 | `tools/venv/` | cmake 4.4.5, ninja 1.13, pefile, capstone et Zig 0.17.1 (compilateur C Windows 32 bits), installés avec pip |
 | `tools/src/vitaGL/` | sources de vitaGL, pour le recompiler avec d'autres options |
 | `tools/scripts/` | `inspect_pe.py` (analyse d'un exe Windows, voir plus bas) et script d'installation de VitaSDK adapté à cette machine |
@@ -33,12 +33,23 @@ Paquets VitaSDK installés en plus du cœur : `vitaGL`, `vitaShaRK`, `libmathneo
 
 ## Suivi de version
 
-Le dossier est un dépôt git (branche `main`, depuis le 25 novembre 2026). Il est publié depuis le 1er décembre 2026 sur GitHub, en dépôt **privé** : https://github.com/Saamz09/PES5Vita (dépôt distant `origin`).
+Le dossier est un dépôt git (branche `main`, depuis le 25 novembre 2026). Il est publié sur GitHub depuis le 1er décembre 2026 : https://github.com/Saamz09/PES5Vita (dépôt distant `origin`), d'abord en privé, puis en public le même jour.
 - **Versionnés** : le traducteur et ses passes (`tools/pe2xrecomp/`), les runtimes (`runtime/`), la documentation (`docs/`), les scripts et l'environnement (`env.sh`, `tools/scripts/`, `tools/bin/make.exe`).
 - **Jamais versionnés** (`.gitignore`) : les fichiers du jeu (`game/`, `*.afs`), propriété de Konami ; le code traduit et les sorties de travail (`work/`), dérivés du jeu ; le VitaSDK et les outils réinstallables (`vitasdk/`, `tools/venv/`, `tools/src/`, `tools/research/`) ; les sorties de compilation.
 - **xboxrecomp**, utilisé par la chaîne de traduction, n'est pas versionné ici. Il s'agit de la version publiée v0.17.0, sans modification locale : `git clone https://github.com/sp00nznet/xboxrecomp tools/research/xboxrecomp`, puis `git -C tools/research/xboxrecomp checkout 343b6d8`.
 - **Fins de ligne** : `.gitattributes` impose LF, quel que soit le réglage `core.autocrlf` de la machine. Les scripts bash ne supportent pas les CRLF.
 - Auteur des commits (réglage propre à ce dépôt) : `svmue <svmue@localhost>`.
+
+## Logiciels tiers
+
+`tools/bin/make.exe` est GNU make 4.4.1, compilé par MSYS2 et distribué ici sans modification, sous licence GPL version 3 ou ultérieure (https://www.gnu.org/licenses/gpl-3.0.html). Ses sources :
+- GNU make 4.4.1 : https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz ;
+- la recette de compilation et les correctifs de MSYS2 : https://github.com/msys2/MSYS2-packages/tree/master/make ;
+- les archives des sources des paquets MSYS2 : https://repo.msys2.org/msys/sources/.
+
+Il a besoin de `msys-2.0.dll`, qui n'est pas fourni ici : elle vient de Git for Windows.
+
+Aucun autre logiciel tiers n'est inclus. Le VitaSDK, vitaGL, xboxrecomp et les paquets Python sont téléchargés depuis leurs sources officielles par `construire.sh`, ou à la main selon `docs/installation.md`.
 
 ## Utilisation
 
