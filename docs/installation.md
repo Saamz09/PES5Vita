@@ -21,6 +21,26 @@ Durée totale : environ une heure, dont 25 minutes de traduction et de compilati
 - Python 3.13 ;
 - environ 6 Go libres : outils, code traduit et objets compilés.
 
+## La méthode simple : `construire.sh`
+
+1. Installer **Git for Windows** (qui fournit le terminal Git Bash) et **Python** 3.11 ou plus récent depuis python.org (3.13 conseillé).
+2. Récupérer ce projet, avec `git clone` ou en archive ZIP, dans un dossier dont le chemin ne contient pas d'espaces.
+3. Copier son `PES5.exe` dans le dossier `game/` du projet.
+4. Ouvrir Git Bash dans le dossier du projet et lancer :
+
+```bash
+bash construire.sh
+```
+
+Le script fait tout ce que décrivent les étapes 2 à 5 ci-dessous :
+- il vérifie l'exe ;
+- il installe, dans le dossier du projet seulement, l'environnement Python, le VitaSDK, vitaGL avec le cache des shaders et le traducteur ;
+- il traduit le jeu et construit `work/pes5/vita/pes5.vpk`.
+
+La première fois, il faut compter environ 1 Go de téléchargements et 45 minutes. On peut relancer le script sans risque, car les étapes déjà faites sont sautées. `bash construire.sh --refaire` force une nouvelle traduction et une compilation complète. Ensuite, passer directement à l'étape 6 (installer sur la Vita).
+
+Les étapes 2 à 5 décrivent ce que fait le script : elles servent à le faire à la main, ou à comprendre une erreur. En cas d'échec, le script affiche la fin du journal de l'étape en cause (`work/pes5/construire_*.log`).
+
 ## 2. Préparer l'environnement (une fois)
 
 Toutes les commandes se tapent dans **Git Bash**, à la racine du projet.
