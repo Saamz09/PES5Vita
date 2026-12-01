@@ -195,6 +195,10 @@ Boutons : ✕ ○ □ △, L, R, Select, Start, croix et sticks correspondent à
 - un fichier `ux0:data/pes5/tactile_arriere_off.txt` coupe la surface arrière, si elle se déclenche en tenant la console ;
 - le journal indique le réglage au démarrage, puis la première utilisation de chacune des quatre commandes.
 
+Essayé sur la console : L2/R2 le 30 novembre 2026, L3/R3 le 1er décembre 2026. Tout fonctionne.
+
+**Mise en veille** (essayée le 1er décembre 2026) : mettre la console en veille en pleine partie, puis la rallumer, fonctionne.
+
 **Diagnostics** (30 novembre 2026) : `captures.txt` est renommé en `captures.txt.desactive` sur la Vita. Ces captures BMP bloquaient le jeu de 0,4 à 1,8 s chacune ; remettre le nom d'origine les réactive.
 
 ## La 3D des matchs ✅ (18 novembre 2026)

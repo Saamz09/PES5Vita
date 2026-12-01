@@ -175,5 +175,6 @@ Un fichier de ce nom dans `ux0:data/pes5/`, même vide, change le comportement s
 Voir `docs/portage-vita.md` pour le détail :
 - la vidéo d'intro, sautée ;
 - le jeu en ligne, désactivé ;
-- quelques brefs arrêts aux changements de scène pendant les matchs, au moment des chargements ;
-- la mise en veille de la console en cours de partie n'a pas encore été essayée.
+- quelques brefs arrêts aux changements de scène pendant les matchs, au moment des chargements.
+
+La mise en veille de la console en pleine partie fonctionne.
