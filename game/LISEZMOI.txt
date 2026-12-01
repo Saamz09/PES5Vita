@@ -1,0 +1,19 @@
+Copier ici le PES5.exe de son installation de Pro Evolution Soccer 5 pour PC
+(version 1.0.0.1, sans kitserver), puis lancer « bash construire.sh » dans Git Bash.
+S'il n'est pas ici, construire.sh le cherche dans le dossier d'installation du jeu.
+
+Facultatif : livearea_fond.png, une capture de l'écran titre prise sur la Vita
+(PS + Start), devient le fond du LiveArea.
+
+Rien de ce dossier n'est jamais versionné, à part ce fichier.
+
+---
+
+Copy here the PES5.exe of your Pro Evolution Soccer 5 PC installation
+(version 1.0.0.1, without kitserver), then run "bash construire.sh" in Git Bash.
+If it is not here, construire.sh looks for it in the game's install folder.
+
+Optional: livearea_fond.png, a screenshot of the title screen taken on the Vita
+(PS + Start), becomes the background of the LiveArea.
+
+Nothing in this folder is ever committed, except this file.

@@ -1,5 +1,6 @@
 # Fichiers du jeu : ne jamais les publier (propriété de Konami)
-game/
+game/*
+!game/LISEZMOI.txt
 *.afs
 
 # Sorties d'analyse et code traduit : dérivés du code du jeu, à ne pas publier non plus

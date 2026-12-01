@@ -82,7 +82,7 @@ mkdir -p game && cp "/c/chemin/vers/Pro Evolution Soccer 5/PES5.exe" game/
 sha256sum game/PES5.exe      # doit donner 12d99248…2d62
 ```
 
-Le dossier `game/` n'est jamais versionné (voir `.gitignore`).
+Le contenu du dossier `game/` n'est jamais versionné, à part son `LISEZMOI.txt` (voir `.gitignore`). Si `game/PES5.exe` manque, `construire.sh` cherche un `PES5.exe` de la bonne version à la racine du dossier, dans le dossier au-dessus, dans le dossier d'installation noté par le jeu dans le registre et aux emplacements d'installation habituels. Il le copie alors dans `game/`.
 
 **Facultatif : le fond du LiveArea.** La bulle du jeu reprend l'icône de `PES5.exe`, lue au moment de la construction. Pour le fond, on peut poser dans `game/` une image `livearea_fond.png`, par exemple une capture de l'écran titre prise sur la Vita avec PS + Start (elle se trouve dans `ux0:picture/SCREENSHOT/`). Les bandes noires sont retirées, et le « 5 » du titre tombe dans le cadre du bouton Démarrer. Sans cette image, le fond est un dégradé sombre avec le titre du jeu. Voir `runtime/vita/make_livearea.py`.
 

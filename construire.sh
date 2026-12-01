@@ -45,9 +45,18 @@ done
 
 W=work/pes5
 mkdir -p $W
+# Tout ce qui s'affiche est aussi écrit dans work/pes5/construire.log, à joindre en cas de souci.
+exec > >(tee "$W/construire.log") 2>&1
+tee_pid=$!
+trap 'exec >&- 2>&-; wait $tee_pid 2>/dev/null || true' EXIT   # laisse tee finir d'écrire
 etape() { printf '\n== %s ==\n' "$*"; }
 ok() { printf '   %s\n' "$*"; }
-echec() { printf '\n*** %s\n' "$*" >&2; exit 1; }
+echec() {
+  printf '\n*** ERREUR : %s\n\n' "$*" >&2
+  printf 'Rien n'"'"'a été construit. Corriger ce point, puis relancer : bash construire.sh\n' >&2
+  printf 'Ce qui précède est aussi dans %s\n' "$(cygpath -w "$RACINE/$W/construire.log" 2>/dev/null || echo "$W/construire.log")" >&2
+  exit 1
+}
 # Lance une commande longue avec son journal ; en cas d'échec, montre la fin du journal.
 journalise() {
   local journal=$1; shift
@@ -61,10 +70,49 @@ case "$(uname -s)" in
   MINGW*|MSYS*) ;;
   *) echec "ce script se lance dans Git Bash, sous Windows" ;;
 esac
+case "$RACINE" in
+  *" "*) echec "le chemin du dossier contient un espace : $(cygpath -w "$RACINE")
+    Les outils de compilation ne le supportent pas. Déplacer le dossier, par exemple dans C:\\PES5Vita, puis relancer." ;;
+esac
 
 # ---- 1. L'exe du jeu ----
 etape "1/7 Exécutable du jeu"
-[ -f game/PES5.exe ] || echec "game/PES5.exe absent : y copier le PES5.exe de son installation de Pro Evolution Soccer 5 (voir docs/installation.md)"
+# S'il n'est pas déjà dans game/, on le cherche : à la racine du dossier, dans le dossier
+# au-dessus, dans le dossier d'installation noté par le jeu dans le registre (valeur
+# « installdir », seule lue) et aux emplacements d'installation habituels. Il est copié,
+# jamais déplacé.
+mkdir -p game
+if [ ! -f game/PES5.exe ]; then
+  candidats=()
+  for d in game . .. "/c/Program Files (x86)/KONAMI/Pro Evolution Soccer 5" \
+           "/c/Program Files/KONAMI/Pro Evolution Soccer 5" "/c/KONAMI/Pro Evolution Soccer 5"; do
+    for f in "$d"/[Pp][Ee][Ss]5.[Ee][Xx][Ee]; do [ -f "$f" ] && candidats+=("$f"); done
+  done
+  for cle in 'HKLM\SOFTWARE\WOW6432Node\KONAMIPES5\PES5' 'HKLM\SOFTWARE\KONAMIPES5\PES5'; do
+    dir=$(MSYS2_ARG_CONV_EXCL='*' reg query "$cle" /v installdir 2>/dev/null \
+          | sed -n 's/^ *installdir *REG_[A-Z_]* *//p' | tr -d '\r' || true)
+    case $dir in [A-Za-z]:*) ;; *) continue ;; esac   # valeur absente ou chemin relatif : inutilisable
+    dir=$(cygpath -u "$dir")
+    for f in "$dir"/[Pp][Ee][Ss]5.[Ee][Xx][Ee]; do [ -f "$f" ] && candidats+=("$f"); done
+  done
+  trouve=""
+  for f in "${candidats[@]}"; do
+    s=$(sha256sum "$f" | cut -d' ' -f1)
+    if [ "$s" = "$EXE_SHA256" ]; then trouve=$f; break; fi
+    ok "écarté, pas la bonne version : $(cygpath -wa "$f")"
+  done
+  if [ -n "$trouve" ]; then
+    cp "$trouve" game/PES5.exe
+    ok "PES5.exe trouvé dans $(cygpath -wa "$(dirname "$trouve")"), copié dans game/"
+  elif [ ${#candidats[@]} -gt 0 ]; then
+    echec "aucun des PES5.exe trouvés n'est la version attendue (1.0.0.1 sans kitserver, SHA-256 $EXE_SHA256).
+    Un exe modifié par kitserver se restaure avec la fonction « Remove » de kitserver."
+  else
+    echec "PES5.exe introuvable. Le copier dans ce dossier :
+      $(cygpath -w "$RACINE/game")\\PES5.exe
+    Il se trouve dans le dossier d'installation de Pro Evolution Soccer 5 pour PC."
+  fi
+fi
 sha=$(sha256sum game/PES5.exe | cut -d' ' -f1)
 if [ "$sha" != "$EXE_SHA256" ]; then
   echec "game/PES5.exe n'est pas la version attendue (SHA-256 $sha).
@@ -77,21 +125,31 @@ ok "PES5.exe version 1.0.0.1 reconnu"
 etape "2/7 Environnement Python (tools/venv)"
 PY=tools/venv/Scripts/python.exe
 if [ ! -x $PY ]; then
-  base=""
+  base=()
+  assez_recent='import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)'
+  # 1) le lanceur py, installé avec Python par défaut (même sans « Add to PATH ») :
+  #    3.13, la version testée, sinon la plus récente installée ;
   if command -v py >/dev/null 2>&1; then
-    for v in 3.13 3.12 3.11; do py -$v -c "" >/dev/null 2>&1 && { base="py -$v"; break; }; done
+    for v in -3.13 -3; do py $v -c "$assez_recent" >/dev/null 2>&1 && { base=(py $v); break; }; done
   fi
-  if [ -z "$base" ]; then
+  # 2) python ou python3 dans le PATH ; l'alias de Windows (WindowsApps), qui ouvre le
+  #    Microsoft Store, est écarté ;
+  if [ ${#base[@]} = 0 ]; then
     for p in python3 python; do
       chemin=$(command -v $p 2>/dev/null || true)
-      # L'alias « python » de Windows (WindowsApps) ouvre le Microsoft Store : écarté.
       [ -n "$chemin" ] && [[ "$chemin" != *WindowsApps* ]] || continue
-      $p -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null && { base=$p; break; }
+      $p -c "$assez_recent" 2>/dev/null && { base=("$p"); break; }
     done
   fi
-  [ -n "$base" ] || echec "Python 3.11 ou plus récent introuvable : l'installer depuis python.org (3.13 conseillé)"
-  ok "création avec $base"
-  $base -m venv tools/venv
+  # 3) les dossiers d'installation habituels de python.org.
+  if [ ${#base[@]} = 0 ]; then
+    for p in "$(cygpath -u "${LOCALAPPDATA:-}" 2>/dev/null)"/Programs/Python/Python3*/python.exe "/c/Program Files"/Python3*/python.exe; do
+      [ -x "$p" ] && "$p" -c "$assez_recent" 2>/dev/null && base=("$p")
+    done
+  fi
+  [ ${#base[@]} -gt 0 ] || echec "Python 3.11 ou plus récent introuvable : l'installer depuis python.org (3.13 conseillé)"
+  ok "création avec ${base[*]}"
+  "${base[@]}" -m venv tools/venv
 fi
 manque_py=0
 for p in capstone cmake ninja pefile pillow ziglang; do $PY -m pip show $p >/dev/null 2>&1 || manque_py=1; done

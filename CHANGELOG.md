@@ -1,5 +1,15 @@
 # Changelog
 
+## Next version
+
+- `construire.sh` finds `PES5.exe` by itself when it is not in `game/`: next to the repository's folder, in the
+  game's install folder (from the registry) or in the usual install folders. The `game/` folder now exists in a fresh
+  clone, with a `LISEZMOI.txt`.
+- Python is also found through `py -3` (any version from 3.11) and in python.org's install folders, even when it is
+  not in the PATH.
+- A clear message when the folder's path contains a space, and when something fails; everything shown is also
+  written to `work/pes5/construire.log`.
+
 ## v1.0 (1 December 2026)
 
 First public version. No package is provided: build it from your own `PES5.exe` with `bash construire.sh`, see the
