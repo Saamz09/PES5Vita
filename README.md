@@ -68,7 +68,8 @@ from 0.1 to 1 second, happen at scene changes during matches, while the game con
 
 1. Get this repository, with `git clone https://github.com/Saamz09/PES5Vita` or as a ZIP archive, into a folder
    whose path has no spaces.
-2. Copy your `PES5.exe` into the `game/` folder of the repository.
+2. Copy your `PES5.exe` into the `game/` folder of the repository. Optional: a screenshot of the title screen taken
+   on the Vita (PS + Start), saved as `game/livearea_fond.png`, becomes the background of the game's LiveArea.
 3. Open Git Bash in the repository's folder and run:
 
 ```bash

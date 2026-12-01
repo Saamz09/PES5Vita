@@ -71,7 +71,8 @@ les matchs, quand le jeu convertit ses textures.
 
 1. Récupérer ce dépôt, avec `git clone https://github.com/Saamz09/PES5Vita` ou en archive ZIP, dans un dossier dont le
    chemin ne contient pas d'espaces.
-2. Copier son `PES5.exe` dans le dossier `game/` du dépôt.
+2. Copier son `PES5.exe` dans le dossier `game/` du dépôt. Facultatif : une capture de l'écran titre prise sur la
+   Vita (PS + Start), enregistrée sous `game/livearea_fond.png`, devient le fond du LiveArea du jeu.
 3. Ouvrir Git Bash dans le dossier du dépôt et lancer :
 
 ```bash
