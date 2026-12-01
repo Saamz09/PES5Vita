@@ -13,6 +13,14 @@ PES 5 for PC, with a single command (see [Building the package](#building-the-pa
 
 This is an unofficial fan project. It is not affiliated with or endorsed by Konami.
 
+<p align="center">
+  <img src="docs/captures/titre.jpg" width="49%" alt="Title screen">
+  <img src="docs/captures/menu.jpg" width="49%" alt="Main menu">
+  <img src="docs/captures/equipes.jpg" width="49%" alt="Team settings before a match">
+  <img src="docs/captures/match.jpg" width="49%" alt="A match on a snowy pitch">
+</p>
+<p align="center"><sub>Taken on a PS Vita, with the game in French.</sub></p>
+
 ## What works
 
 - The game from the language choice and the menus to complete matches, with its options file saved on the memory

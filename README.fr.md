@@ -14,6 +14,14 @@ propre copie** de PES 5 pour PC, en une seule commande (voir [Construire le paqu
 
 Ce projet d'amateur n'est pas officiel. Il n'est ni lié à Konami, ni approuvé par Konami.
 
+<p align="center">
+  <img src="docs/captures/titre.jpg" width="49%" alt="Écran titre">
+  <img src="docs/captures/menu.jpg" width="49%" alt="Menu principal">
+  <img src="docs/captures/equipes.jpg" width="49%" alt="Réglages des équipes avant un match">
+  <img src="docs/captures/match.jpg" width="49%" alt="Un match sur un terrain enneigé">
+</p>
+<p align="center"><sub>Captures prises sur une PS Vita.</sub></p>
+
 ## Ce qui marche
 
 - Le jeu, du choix de la langue et des menus jusqu'aux matchs complets, avec son fichier d'options enregistré sur la
