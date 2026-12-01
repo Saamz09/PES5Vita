@@ -525,7 +525,24 @@ Côté Direct3D, `DrawIndexedPrimitive` (3,0 %) et `SetVertexShaderConstant` (2,
 - `0042C360` (7,5 %) convertit une texture à palette en 32 bits ; la palette est préparée par `0042B9A0` ;
 - `00640690` (4,5 %) fait des calculs x87 ; `IDirect3DTexture8::LockRect` et `UnlockRect` font 4 %.
 
-Ce sont des conversions de textures au chargement, pendant les changements de scène. Des versions natives de `0042F740` et `0042C360` réduiraient les arrêts d'environ 15 à 20 %, sans les supprimer. Elles ne sont pas écrites : ces arrêts gênent peu, et la plupart durent moins de 0,3 s.
+Ce sont des conversions de textures au chargement, pendant les changements de scène.
+
+**Versions natives des deux conversions** (`host_native.c`, `native_functions.txt`) :
+- `0042F740` : les décalages des 64 octets d'un groupe sont calculés une fois par appel, puis copiés par pointeurs directs ;
+- `0042C360` : la palette reste préparée par la fonction traduite `0042B9A0`, et la conversion écrit 4 octets d'un coup ;
+- en sortie, `ebp` repart de `g_seh_ebp`, comme dans la traduction (fonction sans cadre de pile) ;
+- `PES5_NATIVE_TEST=1` (PC) : 6 000 appels comparés à la traduction (tailles nulles ou négatives, destinations non alignées), sans écart dans la mémoire ni dans les registres ;
+- une ligne `[textures]` du journal, toutes les 1 500 images, donne les appels, les volumes et le temps passé.
+
+| Mesure sur la Vita | Blocs 16×16 | Palette |
+|---|---|---|
+| traduction (profil) | environ 0,65 s par minute de jeu pour les deux | |
+| première version native (`journal_natives_tex2`) | 41 ns par octet | 32 ns par pixel |
+| **version retenue** (`journal_natives_tex3`) | **31 ns par octet** | **22 ns par pixel** |
+
+La première version native allait déjà deux fois plus vite que la traduction (0,33 s par minute). Le reste du temps passe sans doute dans les accès à la mémoire, les textures fraîchement chargées n'étant pas en cache. Le temps total des arrêts ne baisse pas de façon visible : d'un match à l'autre, il varie plus que ce gain, d'environ 0,4 s par minute. Un match avec les natives (`journal_natives_tex1`) a d'ailleurs connu deux autres arrêts :
+- 2,7 s d'attente du rendu, sans doute la compilation de shaders à leur premier usage ;
+- 4 images d'environ 840 ms dans le code du jeu, de cause inconnue.
 
 **Scènes lourdes** : le profil du match est très étalé. La fonction la plus coûteuse (`0041A8B0`) ne pèse que 3,6 %, et il faut 51 fonctions pour la moitié du temps. Essai : les 553 fonctions les plus utilisées, regroupées en 1,4 Mo au début du code (sections `.text.sorted.*`), au lieu d'être éparpillées dans 29 Mo. Le résultat n'est pas mesurable : 23 % des fenêtres du match sous 57 images/s (`journal_chaudes2`), contre 14 à 30 % avant selon les matchs. L'essai a été retiré. Au passage, l'option `--section-ordering-file` de ld fait échouer `vita-elf-create` sans message.
 

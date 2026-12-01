@@ -208,6 +208,112 @@ D3DX_RELAY(008B3757, 0xC3F8ACu, 0x008C4DF0u, host_native_008C4DF0)   /* D3DXQuat
 D3DX_RELAY(008B1ED7, 0xC3F878u, 0x008C39E0u, host_native_008C39E0)   /* D3DXVec3TransformNormal */
 D3DX_RELAY(008B1EB1, 0xC3F864u, 0x008C3A90u, host_native_008C3A90)   /* D3DXVec3Transform */
 
+/* ---- Conversions de textures au chargement (brefs arrêts du match) ----
+ * Les textures du jeu sont stockées au format de la PS2 et converties par le thread du jeu
+ * quand une scène change : ces deux fonctions faisaient 20 % du temps des images longues du
+ * match (profil du 1er décembre 2026, docs/portage-vita.md). */
+
+/* sub_0042F740 : remet en lignes une texture 8 bits stockée par blocs de 16 x 16.
+ * Entrée : esi = largeur, ecx = hauteur ; pile (cdecl) : destination, source. Chaque bloc
+ * est lu par groupes de 64 octets (2 lignes de 32 de la source) ; la table 0xB12FE8
+ * (2 x 64 octets, selon la parité du groupe) donne la place de chaque octet dans le bloc :
+ * ligne (4 bits hauts, parmi les 4 lignes du groupe) et colonne (4 bits bas).
+ * Sortie comme l'original : eax = groupes par bloc, ecx = blocs par ligne, edx = lignes de
+ * blocs (ecx et edx inchangés s'il n'y a aucune ligne de blocs) ; ebx, ebp, esi, edi conservés. */
+/* Temps passé dans les deux conversions (journal, avec la mémoire : host_native_report). */
+static uint64_t s_tex_ticks[2], s_tex_octets[2];
+static uint32_t s_tex_appels[2];
+void host_native_report(void) {
+    double f = 1000.0 / (double)host_os_perf_frequency();
+    host_log("  [textures] conversions natives depuis le lancement : blocs 16 x 16 %u appels, %.0f Ko, %.1f ms ; "
+             "palette %u appels, %.0f Ko, %.1f ms", s_tex_appels[0], (double)s_tex_octets[0] / 1024.0,
+             (double)s_tex_ticks[0] * f, s_tex_appels[1], (double)s_tex_octets[1] / 1024.0, (double)s_tex_ticks[1] * f);
+}
+
+void host_native_0042F740(void) {
+    uint64_t t0 = host_os_perf_counter();
+    int32_t W = (int32_t)g_esi, H = (int32_t)g_ecx;
+    uint32_t dst = MEM32(g_esp + 4), src = MEM32(g_esp + 8);
+    int32_t bw = (int32_t)((uint32_t)W + 15u) / 16, bh = (int32_t)((uint32_t)H + 15u) / 16;
+    int32_t ng = H < 16 ? (int32_t)((uint32_t)H + 3u) / 4 : 4;
+    /* Décalages des 64 octets d'un groupe, calculés une fois par appel : dans la source
+     * (2 lignes de 32 octets, au pas 2 x largeur) et dans la destination (selon la table). */
+    uint8_t T[128];
+    uint32_t doff[2][64], soff[64];
+    memcpy(T, G2H(0xB12FE8u), sizeof T);
+    for (uint32_t i = 0; i < 64; i++) {
+        soff[i] = (i & 31u) + 2u * (i >> 5) * (uint32_t)W;
+        for (int p = 0; p < 2; p++) doff[p][i] = (uint32_t)(T[p * 64 + i] >> 4) * (uint32_t)W + (T[p * 64 + i] & 15u);
+    }
+    for (int32_t by = 0; by < bh; by++)
+        for (int32_t bx = 0; bx < bw; bx++)
+            for (int32_t j = 0; j < ng; j++) {
+                uint32_t srow = (uint32_t)by * 8u + 2u * (uint32_t)j, y0 = (uint32_t)by * 16u + 4u * (uint32_t)j;
+                uint32_t x0 = (uint32_t)bx * 16u;
+                /* Hôte 32 bits : l'arithmétique des pointeurs boucle sur 4 Go comme les adresses du jeu. */
+                const uint8_t *s = (const uint8_t *)G2H(src + 2u * (srow * (uint32_t)W + x0));
+                uint8_t *d = (uint8_t *)G2H(dst + x0 + y0 * (uint32_t)W);
+                const uint32_t *o = doff[j & 1];
+                for (uint32_t i = 0; i < 64; i++) d[o[i]] = s[soff[i]];
+            }
+    g_eax = (uint32_t)ng;
+    if (bh > 0) { g_edx = (uint32_t)bh; g_ecx = bw > 0 ? (uint32_t)bw : 0; }
+    else g_edx = 0;
+    /* Comme la traduction (fonction sans cadre de pile) : ebp repart de g_seh_ebp. */
+    g_ebp = g_seh_ebp;
+    g_esp += 4;
+    s_tex_appels[0]++;
+    if (bw > 0 && bh > 0 && ng > 0) s_tex_octets[0] += (uint64_t)bw * (uint64_t)bh * 64u * (uint64_t)ng;
+    s_tex_ticks[0] += host_os_perf_counter() - t0;
+}
+
+/* sub_0042C360 : convertit une texture 8 bits à palette en 32 bits.
+ * Pile (cdecl) : rectangle verrouillé {pas, pixels}, source, largeur, lignes, pas de la
+ * source, palette d'origine. La palette de 256 couleurs est préparée par la fonction
+ * traduite sub_0042B9A0 (ordre PS2 des couleurs, alpha doublé) dans la pile, comme le fait
+ * l'original ; seule la boucle de conversion est écrite ici. Registres et pile laissés comme
+ * par l'original. */
+void sub_0042B9A0(void);
+void host_native_0042C360(void) {
+    uint64_t t0 = host_os_perf_counter();
+    uint32_t e = g_esp, esi0 = g_esi, edi0 = g_edi;
+    MEM32(e - 0x404u) = esi0;                 /* push esi */
+    MEM32(e - 0x408u) = edi0;                 /* push edi */
+    g_esi = MEM32(e + 0x18u);                 /* palette d'origine */
+    g_edx = e - 0x400u;                       /* palette convertie, dans la pile */
+    g_esp = e - 0x40Cu;
+    MEM32(g_esp) = 0x0042C378u;               /* adresse de retour de l'appel */
+    sub_0042B9A0();
+    uint32_t lr = MEM32(e + 4u), src = MEM32(e + 8u), bits = MEM32(lr + 4u);
+    int32_t w = (int32_t)MEM32(e + 0xCu), rows = (int32_t)MEM32(e + 0x10u);
+    uint32_t eax = (uint32_t)rows;
+    if (rows > 0) {
+        MEM32(e - 0x40Cu) = g_ebx;            /* push ebx */
+        MEM32(e - 0x410u) = g_ebp;            /* push ebp */
+        uint32_t pal[256], spitch = MEM32(e + 0x14u);
+        memcpy(pal, G2H(e - 0x400u), sizeof pal);
+        for (int32_t r = 0; r < rows; r++) {
+            const uint8_t *s = (const uint8_t *)G2H(src);
+            uint8_t *d = (uint8_t *)G2H(bits);
+            if (!((uintptr_t)d & 3u)) {
+                uint32_t *d4 = (uint32_t *)d;
+                for (int32_t x = 0; x < w; x++) d4[x] = pal[s[x]];
+            } else {
+                for (int32_t x = 0; x < w; x++) { uint32_t v = pal[s[x]]; memcpy(d + 4u * (uint32_t)x, &v, 4); }
+            }
+            src += spitch;
+            bits += MEM32(lr);
+        }
+        eax = spitch;
+        if (w > 0) s_tex_octets[1] += (uint64_t)w * (uint64_t)rows;
+    }
+    g_eax = eax; g_ecx = bits; g_edx = src;
+    g_esi = esi0; g_edi = edi0;
+    g_esp = e + 4u;
+    s_tex_appels[1]++;
+    s_tex_ticks[1] += host_os_perf_counter() - t0;
+}
+
 #if !defined(__vita__)
 void sub_0089F498(void);
 void sub_008A6FBD(void);
@@ -294,6 +400,74 @@ static int test_d3dx(uint32_t base) {
     return bad;
 }
 
+/* Conversions de textures : chaque version (traduite, native) part des mêmes registres et du
+ * même contenu d'une zone de 48 Ko (pile, arguments, données) ; on compare ensuite toute la
+ * zone et les registres. Zone : pile en +0x700, rectangle verrouillé en +0x1000, palette
+ * d'origine en +0x1100, source en +0x2000, destination en +0x4000. Les octets de
+ * [libre_de, libre_a) sont ignorés : variables temporaires que la traduction laisse sous la
+ * pile, et que la version native n'écrit pas (personne ne les relit). */
+void sub_0042F740(void);
+void sub_0042C360(void);
+#define TZ 0xC000u
+static uint8_t s_tz_init[TZ], s_tz_after[2][TZ];
+static int cmp_tex(const char *name, void (*guest)(void), void (*native)(void), uint32_t z, const uint32_t in[7],
+                   uint32_t libre_de, uint32_t libre_a) {
+    uint32_t out[2][8];
+    for (int k = 0; k < 2; k++) {
+        memcpy(G2H(z), s_tz_init, TZ);
+        g_eax = in[0]; g_ecx = in[1]; g_edx = in[2]; g_ebx = in[3]; g_esi = in[4]; g_edi = in[5]; g_ebp = in[6];
+        g_esp = z + 0x700u;
+        (k ? native : guest)();
+        memcpy(s_tz_after[k], G2H(z), TZ);
+        memset(s_tz_after[k] + libre_de, 0, libre_a - libre_de);
+        uint32_t r[8] = { g_eax, g_ecx, g_edx, g_ebx, g_esi, g_edi, g_ebp, g_esp };
+        memcpy(out[k], r, sizeof r);
+    }
+    if (!memcmp(s_tz_after[0], s_tz_after[1], TZ) && !memcmp(out[0], out[1], sizeof out[0])) return 0;
+    uint32_t i = 0;
+    while (i < TZ && s_tz_after[0][i] == s_tz_after[1][i]) i++;
+    host_log("  %s : écart à l'octet 0x%X de la zone (traduit %02X, natif %02X) ; registres eax ecx edx ebx esi edi ebp esp :"
+             " traduit %08X %08X %08X %08X %08X %08X %08X %08X, natif %08X %08X %08X %08X %08X %08X %08X %08X", name, i,
+             i < TZ ? s_tz_after[0][i] : 0, i < TZ ? s_tz_after[1][i] : 0,
+             out[0][0], out[0][1], out[0][2], out[0][3], out[0][4], out[0][5], out[0][6], out[0][7],
+             out[1][0], out[1][1], out[1][2], out[1][3], out[1][4], out[1][5], out[1][6], out[1][7]);
+    return 1;
+}
+static int test_textures(uint32_t z, int *n) {
+    int bad = 0;
+    for (int it = 0; it < 3000 && bad < 12; it++) {
+        for (uint32_t i = 0; i < TZ; i += 4) { uint32_t v = rnd32(); memcpy(s_tz_init + i, &v, 4); }
+        uint32_t in[7];
+        for (int k = 0; k < 7; k++) in[k] = rnd32();
+        uint32_t *args = (uint32_t *)(s_tz_init + 0x700);
+        args[0] = 0xFFFFFFF0u;                              /* adresse de retour */
+        /* sub_0042F740 : largeur et hauteur de 1 à 64, souvent des multiples de 16 ;
+         * parfois nulles ou négatives (aucun bloc). */
+        uint32_t r = rnd32();
+        int32_t W = (r & 3) ? (int32_t)(16u * (1u + (r >> 2) % 4u)) : (int32_t)(1u + (r >> 2) % 64u);
+        int32_t H = (int32_t)(1u + (r >> 10) % 64u);
+        if (it % 97 == 0) W = -(int32_t)(r % 20u);
+        if (it % 89 == 0) H = -(int32_t)(r % 20u);
+        in[4] = (uint32_t)W; in[1] = (uint32_t)H;
+        args[1] = z + 0x4000u; args[2] = z + 0x2000u;
+        bad += cmp_tex("sub_0042F740 (texture par blocs de 16 x 16)", sub_0042F740, host_native_0042F740, z, in,
+                       0x700u - 0x40u, 0x700u);
+        (*n)++;
+        /* sub_0042C360 : largeur de 0 à 64, 0 à 16 lignes, pas de la destination >= 4 x largeur. */
+        r = rnd32();
+        int32_t w = (int32_t)(r % 65u), rows = (int32_t)((r >> 8) % 17u);
+        if (it % 61 == 0) rows = -(int32_t)(r % 5u);
+        uint32_t dpitch = 4u * (uint32_t)(w > 0 ? w : 0) + 4u * ((r >> 16) % 5u), spitch = (uint32_t)(w > 0 ? w : 0) + (r >> 20) % 9u;
+        uint32_t *lr = (uint32_t *)(s_tz_init + 0x1000);
+        lr[0] = dpitch; lr[1] = z + 0x4000u + (it % 7 == 0 ? 1u + (r >> 24) % 3u : 0u);   /* parfois non alignée */
+        args[1] = z + 0x1000u; args[2] = z + 0x2000u; args[3] = (uint32_t)w; args[4] = (uint32_t)rows;
+        args[5] = spitch; args[6] = z + 0x1100u;
+        bad += cmp_tex("sub_0042C360 (texture à palette)", sub_0042C360, host_native_0042C360, z, in, 0u, 0u);
+        (*n)++;
+    }
+    return bad;
+}
+
 void host_native_selftest(void) {
     uint32_t esp0 = g_esp, eax0 = g_eax, ecx0 = g_ecx, edx0 = g_edx, ebx0 = g_ebx, esi0 = g_esi, edi0 = g_edi;
     uint32_t ebp0 = g_ebp, seh0 = g_seh_ebp;
@@ -337,6 +511,8 @@ void host_native_selftest(void) {
         }
     }
     int bad_d3dx = test_d3dx((esp0 - 0x6000u) & ~15u);
+    int n_tex = 0, bad_tex = test_textures((esp0 - 0x14000u) & ~15u, &n_tex);
+    host_log("Conversions de textures : %d appels comparés, %d écart(s)", n_tex, bad_tex);
     memcpy(g_fp_stack, st0, sizeof st0);
     g_fp_top = top0; g_esp = esp0; g_eax = eax0; g_ecx = ecx0; g_edx = edx0; g_ebx = ebx0; g_esi = esi0; g_edi = edi0;
     g_ebp = ebp0; g_seh_ebp = seh0;

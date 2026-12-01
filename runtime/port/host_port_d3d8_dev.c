@@ -1701,6 +1701,7 @@ static void load_shots(void) {
 void host_native_selftest(void);
 #endif
 void host_heap_report(void);
+void host_native_report(void);
 static uint64_t s_buf_bytes;           /* tampons de sommets et d'indices vivants */
 /* Images longues : chaque image de plus de 50 ms (3 tranches de 1/60 s) est détaillée dans
  * le journal, 3000 lignes au plus :
@@ -1810,6 +1811,7 @@ static void dv_Present(void) {
         if (D.frames % 1500 == 0) {
             host_log("  [mémoire] tampons de sommets et d'indices : %.1f Mo", (double)s_buf_bytes / 1048576.0);
             host_heap_report();
+            host_native_report();
         }
         uint64_t r2 = host_os_perf_counter();
         double f = 1000.0 / (double)host_os_perf_frequency();

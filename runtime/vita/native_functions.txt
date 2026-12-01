@@ -10,3 +10,5 @@
 008B3757 relais de d3dx8 vers D3DXQuaternionMultiply (table 0xC3F8AC)
 008B1ED7 relais de d3dx8 vers D3DXVec3TransformNormal (table 0xC3F878)
 008B1EB1 relais de d3dx8 vers D3DXVec3Transform (table 0xC3F864)
+0042F740 conversion d'une texture 8 bits stockée par blocs de 16 x 16 (format PS2) en lignes
+0042C360 conversion d'une texture 8 bits à palette en 32 bits (la palette reste préparée par sub_0042B9A0)
