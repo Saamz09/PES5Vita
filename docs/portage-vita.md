@@ -531,6 +531,10 @@ Ce sont des conversions de textures au chargement, pendant les changements de sc
 
 **Vidéo d'intro** : abandonnée. Elle reste sautée.
 
+**Les cinq langues** : l'allemand, l'italien et l'espagnol ont été essayés sur la console le 1er décembre 2026 (`g_*`, `i_*` et `s_*` copiés dans `ux0:data/pes5/dat/`, 978 Mo). Les menus et les commentaires étaient dans la bonne langue, et il n'y a eu aucun plantage. La partie en italien (`journal_langues1`) lit `I_TEXT.AFS` et `I_SOUND.AFS` et se termine par une sortie normale.
+- Elle montre aussi la scène la plus lente vue jusqu'ici : 18 images/s pendant une vingtaine de secondes, en match, vers l'image 6000. On y compte 500 à 580 dessins par shader et par image (contre 100 à 300 d'ordinaire), et 22 000 appels indirects par image. Le rendu prend 24 à 28 ms par image et le thread du jeu 54 ms.
+- Le saut d'images garde le jeu à 50-57 tours/s. La scène n'a pas été identifiée.
+
 ## Matériel d'essai
 
 Il faut une Vita avec HENkaku/Enso (homebrew) et VitaShell pour installer le `.vpk`, ainsi que les données du jeu copiées sur la carte. L'émulateur Vita3K peut servir pour les premières étapes, mais ses performances ne disent rien de celles de la vraie console.

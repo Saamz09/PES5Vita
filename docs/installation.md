@@ -122,7 +122,7 @@ Le résultat est `work/pes5/vita/pes5.vpk`, dont l'identifiant est `PESV00005`. 
 | `0_sound.afs`, `0_text.afs` | communs à toutes les langues |
 | `f_sound.afs`, `f_text.afs` | français |
 | `e_sound.afs`, `e_text.afs` | anglais |
-| `g_*`, `i_*`, `s_*` | allemand, italien, espagnol (facultatifs) |
+| `g_*`, `i_*`, `s_*` | allemand, italien, espagnol (facultatifs ; essayés sur la console) |
 | `opmov` | vidéo d'intro : jamais jouée sur la Vita ; à copier quand même, le jeu sans ce fichier n'a pas été essayé |
 
 3. Vérifier la présence de `ur0:data/libshacccg.suprx`.
