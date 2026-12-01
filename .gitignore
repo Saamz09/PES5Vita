@@ -5,7 +5,7 @@ game/
 # Sorties d'analyse et code traduit : dérivés du code du jeu, à ne pas publier non plus
 work/
 
-# Outils et SDK installés localement (se réinstallent avec la doc du README)
+# Outils et SDK installés localement (se réinstallent avec docs/environnement.md)
 vitasdk/
 tools/venv/
 tools/src/
