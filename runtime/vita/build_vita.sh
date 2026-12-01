@@ -80,7 +80,7 @@ arm-vita-eabi-size $OUT/pes5.elf
 echo "Paquet .vpk..."
 vita-elf-create $OUT/pes5.elf $OUT/pes5.velf > /dev/null
 vita-make-fself -c $OUT/pes5.velf $OUT/eboot.bin > /dev/null
-vita-mksfoex -s TITLE_ID=PESV00005 -d ATTRIBUTE2=12 "PES 5 - portage" $OUT/param.sfo
+vita-mksfoex -s TITLE_ID=PESV00005 -d ATTRIBUTE2=12 "ProEvoSoccer5Vita" $OUT/param.sfo
 tools/venv/Scripts/python.exe -I runtime/vita/make_livearea.py $OUT/sce_sys game/PES5.exe game/livearea_fond.png
 vita-pack-vpk -s $OUT/param.sfo -b $OUT/eboot.bin \
   -a $OUT/sce_sys/icon0.png=sce_sys/icon0.png \

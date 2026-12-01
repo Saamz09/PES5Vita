@@ -68,7 +68,8 @@ from 0.1 to 1 second, happen at scene changes during matches, while the game con
 
 1. Get this repository, with `git clone https://github.com/Saamz09/PES5Vita` or as a ZIP archive, into a folder
    whose path has no spaces.
-2. Copy your `PES5.exe` into the `game/` folder of the repository. Optional: a screenshot of the title screen taken
+2. Copy your `PES5.exe` into the `game/` folder of the repository (next to `LISEZMOI.txt`). If it is not there, the
+   script looks for it next to the repository's folder and in the game's install folder. Optional: a screenshot of the title screen taken
    on the Vita (PS + Start), saved as `game/livearea_fond.png`, becomes the background of the game's LiveArea.
 3. Open Git Bash in the repository's folder and run:
 
@@ -91,7 +92,7 @@ The step-by-step guide, to build by hand or to understand an error, is [docs/ins
    - `PES5.exe`, the same exe as in `game/` (the game reads its data from it);
    - the `dat/` folder from the PC installation, with at least the files below.
 3. Check that `ur0:data/libshacccg.suprx` is there.
-4. Start **PES 5 - portage** from the LiveArea.
+4. Start **ProEvoSoccer5Vita** from the LiveArea.
 
 ### Game files
 

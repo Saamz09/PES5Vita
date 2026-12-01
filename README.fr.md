@@ -71,7 +71,8 @@ les matchs, quand le jeu convertit ses textures.
 
 1. Récupérer ce dépôt, avec `git clone https://github.com/Saamz09/PES5Vita` ou en archive ZIP, dans un dossier dont le
    chemin ne contient pas d'espaces.
-2. Copier son `PES5.exe` dans le dossier `game/` du dépôt. Facultatif : une capture de l'écran titre prise sur la
+2. Copier son `PES5.exe` dans le dossier `game/` du dépôt (à côté de `LISEZMOI.txt`). S'il n'y est pas, le script le
+   cherche à côté du dossier du dépôt et dans le dossier d'installation du jeu. Facultatif : une capture de l'écran titre prise sur la
    Vita (PS + Start), enregistrée sous `game/livearea_fond.png`, devient le fond du LiveArea du jeu.
 3. Ouvrir Git Bash dans le dossier du dépôt et lancer :
 
@@ -95,7 +96,7 @@ Le guide pas à pas, pour construire à la main ou comprendre une erreur, est
    - `PES5.exe`, le même exe que dans `game/` (le jeu y lit ses données) ;
    - le dossier `dat/` de l'installation PC, avec au minimum les fichiers ci-dessous.
 3. Vérifier la présence de `ur0:data/libshacccg.suprx`.
-4. Lancer **PES 5 - portage** depuis le LiveArea.
+4. Lancer **ProEvoSoccer5Vita** depuis le LiveArea.
 
 ### Fichiers du jeu
 
