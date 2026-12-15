@@ -74,6 +74,11 @@ PES5_RUN_WINMAIN=1 work/pes5/pes5_pc.exe game/PES5.exe
 - Le clavier fonctionne quand la fenêtre a le focus : flèches, Entrée… Voir « Clavier » ci-dessous pour la correction du 17/11.
 - Il n'y a pas encore de son, et la vidéo d'intro (DirectShow) n'est pas encore prise en charge.
 - `PES5_SHOTS=300,1200` enregistre ces images en BMP dans `work/pes5/`.
+- `PES5_FORMAT=4:3` (couche portable, `pes5_port.exe`) : image 4/3 d'origine au lieu du 16/9 ; c'est l'équivalent du
+  fichier `format_4_3.txt` de la Vita.
+- `PES5_TRACE_2D=5000` ou `PES5_TRACE_2D=4500-7500` (`pes5_port.exe`) : journalise les dessins 2D de ces images (une
+  sur 60 pour une longue série) avec leur position, leur texture et les adresses de retour trouvées sur la pile du jeu.
+  C'est ainsi qu'ont été trouvés le code du repère des joueurs et celui du texte défilant (voir portage-vita.md).
 - `PES5_FULLSCREEN=1` autorise le vrai plein écran.
 
 ## Construction et lancement

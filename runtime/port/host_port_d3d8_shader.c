@@ -247,7 +247,7 @@ int hvs_translate(const uint32_t *decl, const uint32_t *code, HvsInfo *info, cha
 #else
     o(&h, "#version 120\n#define saturate(x) clamp(x,0.0,1.0)\n");
 #endif
-    o(&h, "uniform vec4 c[%d];\nuniform vec2 hfix;\n", info->nconst);
+    o(&h, "uniform vec4 c[%d];\nuniform vec4 hfix;\n", info->nconst);
     o(&h, "vec4 s4(float x){return vec4(x,x,x,x);}\n"
           "vec4 hlit(vec4 s){float d=max(s.x,0.0);float e=clamp(s.w,-128.0,128.0);"
           "float p=s.x>0.0?pow(max(s.y,0.0),e):0.0;return vec4(1.0,d,p,1.0);}\n");
@@ -279,7 +279,7 @@ int hvs_translate(const uint32_t *decl, const uint32_t *code, HvsInfo *info, cha
     o(&h, "int a0=0;\nfloat oFog=1.0;\nvec4 oPos=vec4(0.0,0.0,0.0,1.0);\nvec4 oD0=vec4(1.0,1.0,1.0,1.0);\n"
           "vec4 oD1=vec4(0.0,0.0,0.0,0.0);\nvec4 oT0=vec4(0.0,0.0,0.0,1.0);\n");
     o(&h, "%s", body);
-    o(&h, "gl_Position=vec4(oPos.x+oPos.w*hfix.x,-oPos.y+oPos.w*hfix.y,2.0*oPos.z-oPos.w,oPos.w);\n"
+    o(&h, "gl_Position=vec4(oPos.x*hfix.z+oPos.w*hfix.x,-oPos.y+oPos.w*hfix.y,2.0*oPos.z-oPos.w,oPos.w);\n"
           "vD0=saturate(oD0);\nvT0=oT0.xy;\nvFog=oFog;\n");
     if (info->writes_d1) o(&h, "vD1=saturate(oD1);\n");
     o(&h, "}\n");

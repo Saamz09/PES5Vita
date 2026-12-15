@@ -63,6 +63,12 @@ volatile uint64_t g_icall_count;
 /* Tours de la boucle du jeu PES5 (un pas du match, affiché ou non) : compteur ajouté au C
  * traduit par tools/pe2xrecomp/patch_c.py ; 60 par seconde = vitesse normale. */
 volatile uint32_t g_pes5_tours;
+/* Élargissement du test « hors champ » du jeu (patch_c.py) : 1 en 4/3, plus en 16/9
+ * (host_port_d3d8_dev.c). Toujours 1 dans pes5_pc.exe. */
+volatile double g_pes5_largeur = 1.0;
+/* Non nul pendant que le jeu dessine le texte défilant du bas des menus (patch_c.py) : la
+ * couche Direct3D le découpe au bord de l'image 4/3 en 16/9. */
+volatile uint32_t g_pes5_decoupe;
 
 ptrdiff_t g_xbox_mem_offset;
 uint32_t g_xbox_code_lo, g_xbox_code_hi;

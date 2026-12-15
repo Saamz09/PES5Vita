@@ -32,6 +32,10 @@ Ce projet d'amateur n'est pas officiel. Il n'est ni lié à Konami, ni approuvé
 - Les boutons et les sticks de la Vita. La surface tactile arrière donne L2 et R2, et les coins bas de l'écran tactile
   donnent L3 et R3.
 - La mise en veille de la console en plein match, puis la reprise.
+- Tout l'écran 16/9 de la Vita, à sa propre définition (960×544). Les matchs montrent plus de terrain de chaque côté,
+  sans rien étirer ; le score, le radar et les noms gardent leur place et leurs proportions. Les images plein écran
+  (logo Konami, écran titre) restent sans déformation au centre, et leurs bords sont prolongés sur les côtés. Un
+  fichier `format_4_3.txt` rend l'image 4/3 d'origine.
 
 Les matchs tournent à environ 60 images par seconde la plupart du temps (59,9 en médiane sur un match complet), à la
 vitesse normale du jeu. Dans les moments les plus chargés, l'affichage descend, et le jeu saute des images pour garder
@@ -138,6 +142,7 @@ Un fichier de ce nom dans `ux0:data/pes5/`, même vide, change le comportement s
 | `son_coupe.txt` | coupe le son |
 | `journal_immediat.txt` | écrit chaque ligne du journal tout de suite (pour chercher un plantage ; plus lent) |
 | `rendu_direct.txt` | dessine dans le thread du jeu au lieu d'un second cœur (comparaison ; plus lent) |
+| `format_4_3.txt` | image 4/3 d'origine, avec des bandes noires, au lieu du 16/9 |
 
 Les autres fichiers de diagnostic sont décrits dans [docs/installation.md](docs/installation.md).
 

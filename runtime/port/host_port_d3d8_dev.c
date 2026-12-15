@@ -86,10 +86,16 @@ typedef struct {
     int surf[16];                      /* RK_TEX : surfaces des niveaux */
     int owner, level;                  /* RK_SURF : texture propriétaire (0 = aucune) et niveau */
     int depth;                         /* RK_SURF : surface de profondeur */
+    int ecran;                         /* tampon arrière ou sa profondeur : taille de l'écran en 16/9 */
     uint32_t data, size, fvf;          /* RK_VB / RK_IB : contenu dans la mémoire du jeu */
     uint32_t lk_lo, lk_hi;             /* RK_VB / RK_IB : zone verrouillée depuis le dernier envoi */
     uint32_t uploaded, relocked;       /* RK_TEX : niveaux envoyés ; niveaux reverrouillés ensuite */
     /* fil de rendu */
+    uint32_t pw, ph;                   /* taille réelle en pixels, si ce n'est pas w x h (0 = w x h) */
+    int image;                         /* RK_TEX : image fixe plein écran (16/9 : gardée en 4:3) */
+    uint8_t *mini;                     /* RK_TEX : miniature floue RGBA (mw x mh) des grandes images, voir faire_mini */
+    uint32_t mw, mh;
+    GLuint flou;                       /* RK_TEX : la miniature côté OpenGL (créée au premier besoin) */
     GLuint gl;                         /* RK_TEX : texture GL */
     GLuint rb;                         /* RK_SURF profondeur : renderbuffer */
     GLuint buf;                        /* RK_VB / RK_IB : copie pour le processeur graphique */
@@ -186,6 +192,8 @@ typedef struct {
     int ib; uint32_t base_vertex;
     float vsc[96 * 4];
     int rt_dirty;
+    int ecran;                         /* cible plein écran : tampon arrière ou texture de scène du jeu */
+    int large;                         /* image en cours en 16/9 */
     uint32_t frames;                   /* images présentées */
 } Dev;
 
@@ -198,6 +206,25 @@ static GLuint s_white;                 /* texture blanche 1x1 (étage sans textu
 static uint32_t s_last_ms;
 
 uint32_t host_frame_count(void) { return D.frames; }
+
+/* ---- Format 16/9 ----
+ * Le jeu ne connaît que le 4:3 : il dessine chaque image (menus compris) dans une texture de
+ * scène, puis la pose sur le tampon arrière avec un rectangle plein écran. En 16/9, la même
+ * scène est dessinée dans une zone plus large : l'image 4:3 d'origine occupe le centre, sans
+ * déformation, et ce qui dépassait de chaque côté devient visible. Les éléments 2D (score,
+ * radar, noms, repères des joueurs) gardent donc leur place et leurs proportions ; ceux qui
+ * couvrent toute la largeur (fondus, voiles, pose de la scène) sont étirés jusqu'aux bords.
+ * Cas particuliers des dessins 2D (convert) : images fixes plein écran, bandeaux collés au
+ * bord de l'image 4:3, texte défilant du bas des menus.
+ * - s_wide : facteur d'élargissement, (largeur / hauteur de l'écran) / (4/3) ; 0 = format 4:3 partout ;
+ * - g_pes5_largeur : le même pour le test « hors champ » du jeu (patch_c.py), 1 en 4:3 ;
+ * - cibles plein écran : le tampon arrière, qui a la taille de l'écran, et les textures de
+ *   scène, reconnues à leur surface de profondeur (0xE95468, sub_00411CE0). */
+static float s_wide;
+extern volatile double g_pes5_largeur;      /* host_runtime.c */
+extern volatile uint32_t g_pes5_decoupe;    /* host_runtime.c, voir convert */
+#define PES5_SCENE_DEPTH 0xE95468u
+#define PES5_PARTIE 0xB0E1D8u               /* jeu lancé : 1 dès la deuxième image (aussi lu par la boucle du jeu) */
 
 static const float IDENT[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 
@@ -216,6 +243,20 @@ static void defaults(Dev *S) {
         S->tex[s] = 0;
     }
     memcpy(S->world, IDENT, 64); memcpy(S->view, IDENT, 64); memcpy(S->proj, IDENT, 64);
+}
+
+/* Arrondis sans la libm : lroundf, floorf et ceilf y tirent un objet que vita-elf-create
+ * ne sait pas traiter (il s'arrête sans message). Valeurs bien plus petites que 2^31. */
+static long arrondi(float x) { return (long)(x >= 0.0f ? x + 0.5f : x - 0.5f); }
+static int plancher(float x) { int i = (int)x; return (float)i > x ? i - 1 : i; }
+static int plafond(float x) { int i = (int)x; return (float)i < x ? i + 1 : i; }
+
+/* Taille réelle d'une surface (fil de rendu) : celle de l'écran pour le tampon arrière en 16/9. */
+static void phys_size(int s, uint32_t *w, uint32_t *h) {
+    const Res *r = &s_res[s], *t = r->owner ? &s_res[r->owner] : r;
+    if (t->pw) { *w = t->pw; *h = t->ph; return; }
+    *w = r->owner ? dim(t->w, (uint32_t)r->level) : r->w;
+    *h = r->owner ? dim(t->h, (uint32_t)r->level) : r->h;
 }
 
 static int surf_size(int s, uint32_t *w, uint32_t *h) {
@@ -240,7 +281,7 @@ static int surf_size(int s, uint32_t *w, uint32_t *h) {
 enum {
     C_WRAP = 1,
     /* changements d'état : appliqués à D par le jeu, puis à R par le fil de rendu */
-    C_RS, C_TSS, C_TEX, C_XFORM, C_VP, C_VS, C_VSC, C_STREAM, C_INDICES, C_PS, C_RT, C_RESET,
+    C_RS, C_TSS, C_TEX, C_XFORM, C_VP, C_VS, C_VSC, C_STREAM, C_INDICES, C_PS, C_RT, C_LARGE, C_RESET,
     /* fil de rendu seulement */
     C_CLEAR, C_DRAW_FVF, C_VS_ARRAYS, C_VS_INDEXED, C_VS_UP, C_VS_INDEXED_UP,
     C_TEX_NEW, C_DEPTH_NEW, C_BUF_NEW, C_TEX_UPLOAD, C_BUF_UPDATE, C_TEX_FREE, C_SURF_FREE, C_BUF_FREE,
@@ -393,9 +434,10 @@ static void st_set_vs(Dev *S, uint32_t h) {
     }
 }
 
-static void st_set_rt(Dev *S, int rt, int ds) {
+static void st_set_rt(Dev *S, int rt, int ds, int ecran) {
     if (rt) S->rt = rt;
     S->ds = ds;
+    S->ecran = ecran;
     S->rt_dirty = 1;
     uint32_t w, h;
     surf_size(S->rt, &w, &h);
@@ -419,8 +461,9 @@ static void apply(Dev *S, uint32_t op, const uint32_t *a, const uint8_t *p) {
         break;
     case C_INDICES: S->ib = (int)a[0]; S->base_vertex = a[1]; break;
     case C_PS: S->ps = a[0]; break;
-    case C_RT: st_set_rt(S, (int)a[0], (int)a[1]); break;
-    case C_RESET: S->rt = S->bb_surf; S->ds = S->auto_ds; S->rt_dirty = 1; break;
+    case C_RT: st_set_rt(S, (int)a[0], (int)a[1], (int)a[2]); break;
+    case C_LARGE: S->large = (int)a[0]; break;
+    case C_RESET: S->rt = S->bb_surf; S->ds = S->auto_ds; S->ecran = 1; S->rt_dirty = 1; break;
     }
 }
 
@@ -470,6 +513,42 @@ static void to_rgba(uint32_t fmt, const uint8_t *s, uint8_t *d, uint32_t n) {
     }
 }
 
+/* Miniature floue d'une grande image (un seul niveau, au moins 256 x 256, pixels 8 bits par
+ * canal) : 64 pixels de large, moyenne de chaque bloc puis quatre flous 3 x 3. Sert aux côtés
+ * des images fixes plein écran en 16/9 (bandes_image) ; ne coûte qu'au chargement. */
+static void faire_mini(Res *t, const uint8_t *rgba, uint32_t w, uint32_t h) {
+    free(t->mini); t->mini = NULL;
+    if (t->flou) { glDeleteTextures(1, &t->flou); t->flou = 0; }
+    if (t->levels != 1 || w < 256 || h < 256 || (t->usage & 1u) || (t->fmt != F_A8R8G8B8 && t->fmt != F_X8R8G8B8)) return;
+    uint32_t mw = 64, mh = h * 64u / w, bw = w / mw, bh;
+    if (mh < 4) mh = 4;
+    bh = h / mh;
+    uint32_t *acc = calloc((size_t)mw * mh * 4, sizeof *acc);
+    uint8_t *m = malloc((size_t)mw * mh * 4), *b = malloc((size_t)mw * mh * 4);
+    if (!acc || !m || !b) { free(acc); free(m); free(b); return; }
+    for (uint32_t y = 0; y < mh * bh; y++)
+        for (uint32_t x = 0; x < mw * bw; x++)
+            for (int c = 0; c < 4; c++) acc[((y / bh) * mw + x / bw) * 4 + (uint32_t)c] += rgba[((size_t)y * w + x) * 4 + (uint32_t)c];
+    for (uint32_t i = 0; i < mw * mh * 4; i++) m[i] = (uint8_t)(acc[i] / (bw * bh));
+    for (int passe = 0; passe < 4; passe++) {
+        for (uint32_t y = 0; y < mh; y++)
+            for (uint32_t x = 0; x < mw; x++)
+                for (int c = 0; c < 4; c++) {
+                    uint32_t sum = 0, n = 0;
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dx = -1; dx <= 1; dx++) {
+                            int yy = (int)y + dy, xx = (int)x + dx;
+                            if (yy < 0 || xx < 0 || yy >= (int)mh || xx >= (int)mw) continue;
+                            sum += m[((uint32_t)yy * mw + (uint32_t)xx) * 4 + (uint32_t)c]; n++;
+                        }
+                    b[(y * mw + x) * 4 + (uint32_t)c] = (uint8_t)(sum / n);
+                }
+        memcpy(m, b, (size_t)mw * mh * 4);
+    }
+    free(acc); free(b);
+    t->mini = m; t->mw = mw; t->mh = mh;
+}
+
 static void upload_level(Res *t, uint32_t l, const uint8_t *src) {
     uint32_t w = dim(t->w, l), h = dim(t->h, l);
     glBindTexture(GL_TEXTURE_2D, t->gl);
@@ -484,6 +563,8 @@ static void upload_level(Res *t, uint32_t l, const uint8_t *src) {
     } else {
         uint8_t *rgba = scratch((size_t)w * h * 4);
         to_rgba(t->fmt, src, rgba, w * h);
+        if (l == 0 && s_wide != 0.0f) faire_mini(t, rgba, w, h);
+        glBindTexture(GL_TEXTURE_2D, t->gl);
         glTexImage2D(GL_TEXTURE_2D, (GLint)l, GL_RGBA, (GLsizei)w, (GLsizei)h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
     }
 }
@@ -497,7 +578,7 @@ static GLuint fbo_for(GLuint color, uint32_t w, uint32_t h, int ds) {
     GLuint rb = 0;
     if (ds) {
         uint32_t dw, dh;
-        surf_size(ds, &dw, &dh);
+        phys_size(ds, &dw, &dh);
         rb = s_res[ds].rb;
         if (dw != w || dh != h) rb = 0xFFFFFFFFu;               /* tailles différentes : profondeur propre */
     }
@@ -534,7 +615,8 @@ static void forget_fbos(GLuint color) {
     }
 }
 
-static uint32_t s_rt_w, s_rt_h;
+static uint32_t s_rt_w, s_rt_h;               /* taille vue par le jeu */
+static uint32_t s_rt_pw, s_rt_ph;             /* taille réelle */
 static int s_rt_has_depth;
 
 static void bind_target(void) {
@@ -543,8 +625,34 @@ static void bind_target(void) {
     Res *s = &s_res[R.rt];
     GLuint color = s->owner ? s_res[s->owner].gl : 0;
     surf_size(R.rt, &s_rt_w, &s_rt_h);
-    glBindFramebuffer(GL_FRAMEBUFFER, fbo_for(color, s_rt_w, s_rt_h, R.ds));
+    phys_size(R.rt, &s_rt_pw, &s_rt_ph);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo_for(color, s_rt_pw, s_rt_ph, R.ds));
     s_rt_has_depth = R.ds != 0;
+}
+
+/* Zone d'affichage réelle (pixels de la cible) d'une zone du jeu, et facteur à appliquer aux
+ * abscisses de découpage. Image large : une zone pleine largeur couvre toute la cible et les
+ * abscisses sont resserrées ; sinon la zone est simplement replacée (au centre pour le 4:3
+ * sur le tampon d'écran). `etire` : dessin à étirer sur toute la largeur. */
+typedef struct { GLint x, y; GLsizei w, h; float kx; } Zone;
+static int s_etire;
+static Zone zone_of(uint32_t vx, uint32_t vy, uint32_t vw, uint32_t vh) {
+    Zone z = { (GLint)vx, (GLint)vy, (GLsizei)vw, (GLsizei)vh, 1.0f };
+    if (s_wide == 0.0f || !R.ecran) return z;
+    float pw = (float)s_rt_pw, ph = (float)s_rt_ph, w = (float)s_rt_w, h = (float)s_rt_h;
+    float k = R.large || s_res[s_res[R.rt].owner].ecran ? 1.0f / s_wide : 1.0f;
+    z.y = (GLint)arrondi((float)vy / h * ph);
+    z.h = (GLsizei)(arrondi((float)(vy + vh) / h * ph) - z.y);
+    if (R.large && vx == 0 && vw == s_rt_w) {
+        z.x = 0; z.w = (GLsizei)s_rt_pw;
+        z.kx = s_etire ? 1.0f : k;
+    } else {
+        float x0 = ((2.0f * (float)vx / w - 1.0f) * k + 1.0f) * 0.5f * pw;
+        float x1 = ((2.0f * (float)(vx + vw) / w - 1.0f) * k + 1.0f) * 0.5f * pw;
+        z.x = (GLint)arrondi(x0);
+        z.w = (GLsizei)(arrondi(x1) - z.x);
+    }
+    return z;
 }
 
 /* ===================== Application des états ===================== */
@@ -779,10 +887,65 @@ static void fvf_layout(uint32_t fvf, FvfLayout *L) {
     }
 }
 
+/* Dessins 2D (sommets déjà transformés) d'une image 16/9 sur une cible plein écran :
+ * - couvrant toute la largeur (fondu, voile, pose de la scène) : étirés jusqu'aux bords (s_etire) ;
+ * - image fixe plein écran (logo Konami, écran titre) : gardée en 4:3 au centre, sans
+ *   déformation ; les côtés prolongent sa colonne de bord (bandes_image). Reconnue à sa
+ *   texture (au moins 256 x 256, pas une cible de rendu) posée exactement sur tout l'écran ;
+ *   les dessins suivants de la même texture sur toute la largeur suivent (bande du logo) ;
+ * - bandeau (au moins 1/8 de la largeur, 3 fois plus large que haut) qui touche ou dépasse
+ *   d'au plus 64 un bord de l'image 4:3 (titre des menus, barre des noms des équipes) : ce bord
+ *   rejoint celui de l'écran ;
+ * - texte défilant du bas des menus (g_pes5_decoupe) : découpé au bord de l'image 4:3, comme à
+ *   l'origine (s_coupe, appliqué par ex_draw_fvf). */
+static int s_image, s_coupe;
+static Res *s_img_t;
+static float s_img_lo, s_img_hi, s_img_dx;
+static float *s_vx, *s_vy, *s_vu;             /* image fixe : x, y du jeu et u d'origine des sommets */
+static uint8_t *s_vc;                         /* image fixe : couleurs d'origine des sommets */
+static uint32_t s_vxcap;
+
 /* Convertit `count` sommets copiés par le jeu (pas `stride`). */
 static void convert(const FvfLayout *L, const uint8_t *base, uint32_t stride, uint32_t count) {
     grow(count);
-    float w2 = 2.0f / (float)s_rt_w, h2 = 2.0f / (float)s_rt_h;
+    float w2 = 2.0f / (float)s_rt_w, h2 = 2.0f / (float)s_rt_h, W = (float)s_rt_w, H = (float)s_rt_h;
+    float lo = 1e9f, hi = -1e9f, ylo = 1e9f, yhi = -1e9f;
+    int bord_g = 0, bord_d = 0;
+    s_etire = s_image = 0;
+    if (L->rhw && R.large && R.ecran && count) {
+        for (uint32_t i = 0; i < count; i++) {
+            float q[2];
+            memcpy(q, base + (size_t)i * stride, 8);
+            if (q[0] < lo) lo = q[0];
+            if (q[0] > hi) hi = q[0];
+            if (q[1] < ylo) ylo = q[1];
+            if (q[1] > yhi) yhi = q[1];
+        }
+        Res *t = R.tex[0] && s_res[R.tex[0]].kind == RK_TEX ? &s_res[R.tex[0]] : NULL;
+        int pleine = fabsf(lo) < 0.01f && fabsf(hi - W) < 0.01f;
+        if (t && !(t->usage & 1u) && t->w >= 256 && t->h >= 256 && pleine && fabsf(ylo) < 0.01f && fabsf(yhi - H) < 0.01f)
+            t->image = 1;
+        s_image = t && t->image && pleine;
+        s_etire = !s_image && lo <= 1.0f && hi >= W - 1.0f;
+        if (!s_etire && !s_image && hi - lo >= W / 8.0f && hi - lo >= 3.0f * (yhi - ylo)) {
+            bord_g = lo >= -64.0f && lo <= 1.0f;
+            bord_d = hi <= W + 64.0f && hi >= W - 1.0f;
+        }
+        if (s_image) {
+            if (s_vxcap < count) {
+                s_vxcap = count;
+                s_vx = realloc(s_vx, count * sizeof *s_vx);
+                s_vy = realloc(s_vy, count * sizeof *s_vy);
+                s_vu = realloc(s_vu, 4 * count * sizeof *s_vu);
+                s_vc = realloc(s_vc, 4 * count);
+            }
+            s_img_t = t; s_img_lo = lo; s_img_hi = hi;
+        }
+    }
+    Zone z = zone_of(0, 0, s_rt_w, s_rt_h);
+    int tel_quel = z.kx == 1.0f && z.w == (GLsizei)s_rt_w && z.h == (GLsizei)s_rt_h;
+    float dx = 1.0f / (float)z.w, dy = 1.0f / (float)z.h;     /* demi-pixel de Direct3D, en pixels réels */
+    s_img_dx = dx;
     for (uint32_t i = 0; i < count; i++) {
         const uint8_t *v = base + (size_t)i * stride;
         float p[4];
@@ -790,8 +953,16 @@ static void convert(const FvfLayout *L, const uint8_t *base, uint32_t stride, ui
         float *o = s_pos + 4 * i;
         if (L->rhw) {
             float w = p[3] != 0.0f ? 1.0f / p[3] : 1.0f;
-            o[0] = ((p[0] + 0.5f) * w2 - 1.0f) * w;
-            o[1] = ((p[1] + 0.5f) * h2 - 1.0f) * w;
+            if (tel_quel) {
+                o[0] = ((p[0] + 0.5f) * w2 - 1.0f) * w;
+                o[1] = ((p[1] + 0.5f) * h2 - 1.0f) * w;
+            } else {
+                o[0] = ((p[0] * w2 - 1.0f) * z.kx + dx) * w;
+                o[1] = (p[1] * h2 - 1.0f + dy) * w;
+                if (bord_g && p[0] <= lo + 0.5f) o[0] = -w;
+                if (bord_d && p[0] >= hi - 0.5f) o[0] = w;
+            }
+            if (s_image) { s_vx[i] = p[0]; s_vy[i] = p[1]; }
             o[2] = (p[2] * 2.0f - 1.0f) * w;
             o[3] = w;
         } else {
@@ -822,18 +993,21 @@ static void set_transform(int rhw) {
     s_vp_valid = 0;
     glMatrixMode(GL_PROJECTION);
     if (rhw) {
+        Zone z = zone_of(0, 0, s_rt_w, s_rt_h);
         glLoadIdentity();
-        glViewport(0, 0, (GLsizei)s_rt_w, (GLsizei)s_rt_h);
+        glViewport(z.x, z.y, z.w, z.h);
         HOST_DEPTH_RANGE(0.0f, 1.0f);
         glMatrixMode(GL_MODELVIEW);
         glLoadIdentity();
         return;
     }
-    /* x' = x + w/W, y' = -y + w/H, z' = 2z - w, w' = w (correction Direct3D -> OpenGL) */
-    float fix[16] = {1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 2, 0, 1.0f / (float)R.vp.w, 1.0f / (float)R.vp.h, -1, 1};
+    /* x' = kx x + w/W, y' = -y + w/H, z' = 2z - w, w' = w (correction Direct3D -> OpenGL) */
+    s_etire = 0;
+    Zone z = zone_of(R.vp.x, R.vp.y, R.vp.w, R.vp.h);
+    float fix[16] = {z.kx, 0, 0, 0, 0, -1, 0, 0, 0, 0, 2, 0, 1.0f / (float)z.w, 1.0f / (float)z.h, -1, 1};
     glLoadMatrixf(fix);
     glMultMatrixf(R.proj);
-    glViewport((GLint)R.vp.x, (GLint)R.vp.y, (GLsizei)R.vp.w, (GLsizei)R.vp.h);
+    glViewport(z.x, z.y, z.w, z.h);
     HOST_DEPTH_RANGE(R.vp.minz, R.vp.maxz);
     glMatrixMode(GL_MODELVIEW);
     glLoadMatrixf(R.view);
@@ -866,8 +1040,86 @@ static void submit(const FvfLayout *L, GLenum mode, uint32_t nverts, const uint1
     else glDrawArrays(mode, 0, (GLsizei)nverts);
 }
 
+/* Couleur unie (à 20 près par canal) dans la colonne u de la miniature, lignes v0 à v1 ? */
+static int colonne_unie(const Res *t, float u, float v0, float v1) {
+    int c = (int)plancher(u * (float)t->mw), r0 = (int)plancher(v0 * (float)t->mh), r1 = (int)plafond(v1 * (float)t->mh) - 1;
+    int mw = (int)t->mw, mh = (int)t->mh;
+    c = c < 0 ? 0 : c >= mw ? mw - 1 : c;
+    r0 = r0 < 0 ? 0 : r0 >= mh ? mh - 1 : r0;
+    r1 = r1 < r0 ? r0 : r1 >= mh ? mh - 1 : r1;
+    int lo[3] = {255, 255, 255}, hi[3] = {0, 0, 0};
+    for (int r = r0; r <= r1; r++)
+        for (int k = 0; k < 3; k++) {
+            int v = t->mini[((size_t)r * (size_t)mw + (size_t)c) * 4 + (size_t)k];
+            if (v < lo[k]) lo[k] = v;
+            if (v > hi[k]) hi[k] = v;
+        }
+    return hi[0] - lo[0] <= 20 && hi[1] - lo[1] <= 20 && hi[2] - lo[2] <= 20;
+}
+
+/* Côtés d'une image fixe plein écran gardée en 4:3 (convert). Chaque côté reprend le dessin,
+ * du bord de l'écran au bord de l'image :
+ * - bord de l'image uni (le blanc du logo Konami) : sa colonne de bord est prolongée ;
+ * - sinon (écran titre) : la miniature floue de l'image, étirée sur tout l'écran et assombrie,
+ *   comme une image 4:3 à la télévision. Sans miniature, la colonne de bord est prolongée. */
+static void bandes_image(const FvfLayout *L, GLenum mode, uint32_t n, const uint16_t *idx, uint32_t nidx) {
+    Res *t = s_img_t;
+    float k = 1.0f / s_wide, part = (1.0f - k) * 0.5f;
+    int nt = L->ntex < 4 ? L->ntex : 4, set = (int)(R.tss[0][11] & 7u);
+    if (set >= nt) set = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        for (int u = 0; u < nt; u++) s_vu[4 * i + (uint32_t)u] = s_tc[u][2 * i];
+        memcpy(s_vc + 4 * i, s_col + 4 * i, 4);
+    }
+    for (int cote = 0; cote < 2; cote++) {
+        float bord = cote ? s_img_hi : s_img_lo, autre = cote ? s_img_lo : s_img_hi, ecran = cote ? 1.0f : -1.0f;
+        float ub = 0.0f, v0 = 1e9f, v1 = -1e9f;
+        if (nt) for (uint32_t m = 0; m < n; m++)
+            if (fabsf(s_vx[m] - bord) < 0.5f) {
+                float v = s_tc[set][2 * m + 1];
+                ub = s_vu[4 * m + (uint32_t)set];
+                if (v < v0) v0 = v;
+                if (v > v1) v1 = v;
+            }
+        int flou = nt && t->mini && !colonne_unie(t, ub, v0, v1);
+        if (flou && !t->flou) {
+            glGenTextures(1, &t->flou);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, t->flou);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei)t->mw, (GLsizei)t->mh, 0, GL_RGBA, GL_UNSIGNED_BYTE, t->mini);
+        }
+        for (uint32_t i = 0; i < n; i++) {
+            float *o = s_pos + 4 * i;
+            int ext = fabsf(s_vx[i] - bord) < 0.5f;
+            o[0] = (ext ? ecran : ecran * k + s_img_dx) * o[3];
+            uint32_t jb = i, ja = i;                  /* sommets des deux bords à la même hauteur */
+            for (uint32_t m = 0; m < n; m++) {
+                if (fabsf(s_vy[m] - s_vy[i]) >= 0.5f) continue;
+                if (fabsf(s_vx[m] - bord) < 0.5f) jb = m;
+                if (fabsf(s_vx[m] - autre) < 0.5f) ja = m;
+            }
+            for (int u = 0; u < nt; u++) {
+                float a = s_vu[4 * jb + (uint32_t)u], b = s_vu[4 * ja + (uint32_t)u];
+                s_tc[u][2 * i] = flou && !ext ? a + (b - a) * part : a;
+            }
+            uint8_t *c = s_col + 4 * i;
+            memcpy(c, s_vc + 4 * i, 4);
+            if (flou) for (int q = 0; q < 3; q++) c[q] = (uint8_t)(c[q] * 9u / 16u);
+        }
+        if (flou) { glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, t->flou); }
+        if (idx) glDrawElements(mode, (GLsizei)nidx, GL_UNSIGNED_SHORT, idx);
+        else glDrawArrays(mode, 0, (GLsizei)n);
+        if (flou) glBindTexture(GL_TEXTURE_2D, t->gl);
+    }
+}
+
 /* Dessin du pipeline fixe. Données : indices 16 bits rebasés (s'il y en a, complétés à
- * 8 octets), puis les sommets. a : type, primitives, pas, sommets, indices. */
+ * 8 octets), puis les sommets. a : type, primitives, pas, sommets, indices, texte à découper
+ * au bord de l'image 4:3 (g_pes5_decoupe). */
 static void ex_draw_fvf(const uint32_t *a, const uint8_t *pay) {
     uint32_t stride = a[2], nverts = a[3], nidx = a[4];
     GLenum mode;
@@ -877,13 +1129,23 @@ static void ex_draw_fvf(const uint32_t *a, const uint8_t *pay) {
     bind_target();
     const uint16_t *idx = nidx ? (const uint16_t *)pay : NULL;
     convert(&L, pay + ((nidx * 2u + 7u) & ~7u), stride, nverts);
+    s_coupe = a[5] && L.rhw && R.large && R.ecran;
+    if (s_coupe) {                                    /* bord de l'image 4:3, en pixels réels */
+        float k = 1.0f / s_wide, pw = (float)s_rt_pw;
+        GLint x = (GLint)arrondi((1.0f - k) * 0.5f * pw);
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(x, 0, (GLsizei)arrondi(k * pw), (GLsizei)s_rt_ph);
+    }
     submit(&L, mode, nverts, idx, nidx);
+    if (s_coupe) glDisable(GL_SCISSOR_TEST);
+    if (s_image) bandes_image(&L, mode, nverts, idx, nidx);
 }
 
 /* ===================== Captures (PES5_SHOTS ou fichier « captures ») ===================== */
 
 static void capture(uint32_t frame) {
-    uint32_t w = R.bb_w, h = R.bb_h;
+    uint32_t w, h;
+    phys_size(R.bb_surf, &w, &h);
     uint8_t *px = malloc((size_t)w * h * 4);
     glBindFramebuffer(GL_FRAMEBUFFER, fbo_for(s_res[R.bb_tex].gl, w, h, R.auto_ds));
     glReadPixels(0, 0, (GLsizei)w, (GLsizei)h, GL_RGBA, GL_UNSIGNED_BYTE, px);
@@ -928,9 +1190,11 @@ static void present_to_screen(void) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); bb->s_min = GL_LINEAR;
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); bb->s_mag = GL_LINEAR;
     glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
-    float sx = (float)s_screen_w / (float)R.bb_w, sy = (float)s_screen_h / (float)R.bb_h;
+    uint32_t bw, bh;
+    phys_size(R.bb_surf, &bw, &bh);
+    float sx = (float)s_screen_w / (float)bw, sy = (float)s_screen_h / (float)bh;
     float k = sx < sy ? sx : sy;
-    float hw = (float)R.bb_w * k / (float)s_screen_w, hh = (float)R.bb_h * k / (float)s_screen_h;
+    float hw = (float)bw * k / (float)s_screen_w, hh = (float)bh * k / (float)s_screen_h;
     float pos[16] = {-hw, hh, 0, 1, hw, hh, 0, 1, -hw, -hh, 0, 1, hw, -hh, 0, 1};
     float tc[8] = {0, 0, 1, 0, 0, 1, 1, 1};                      /* rangée 0 (haut) en haut de l'écran */
     glMatrixMode(GL_PROJECTION); glLoadIdentity();
@@ -958,6 +1222,14 @@ static void ex_present(uint32_t frame, uint32_t shot) {
 
 /* ===================== Effacement ===================== */
 
+/* Zone d'effacement : une zone pleine largeur efface aussi les côtés ajoutés par le 16/9. */
+static void scissor_zone(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+    s_etire = 0;
+    Zone z = zone_of(x, y, w, h);
+    if (s_wide != 0.0f && R.ecran && x == 0 && w == s_rt_w) { z.x = 0; z.w = (GLsizei)s_rt_pw; }
+    glScissor(z.x, z.y, z.w, z.h);
+}
+
 /* a : nombre de rectangles, drapeaux, couleur, profondeur, stencil ; données : rectangles. */
 static void ex_clear(const uint32_t *a, const uint8_t *rects) {
     leave_programmable();
@@ -978,11 +1250,12 @@ static void ex_clear(const uint32_t *a, const uint8_t *rects) {
         for (uint32_t i = 0; i < count; i++) {
             int32_t r[4];
             memcpy(r, rects + 16 * i, 16);
-            glScissor(r[0], r[1], r[2] - r[0], r[3] - r[1]);
+            if (r[0] <= 0 && r[2] >= (int32_t)s_rt_w) { r[0] = 0; r[2] = (int32_t)s_rt_w; }
+            scissor_zone((uint32_t)r[0], (uint32_t)r[1], (uint32_t)(r[2] - r[0]), (uint32_t)(r[3] - r[1]));
             glClear(bits);
         }
     } else {
-        glScissor((GLint)R.vp.x, (GLint)R.vp.y, (GLsizei)R.vp.w, (GLsizei)R.vp.h);
+        scissor_zone(R.vp.x, R.vp.y, R.vp.w, R.vp.h);
         glClear(bits);
     }
     glDisable(GL_SCISSOR_TEST);
@@ -999,7 +1272,7 @@ typedef struct {
     GLuint prog;
     GLint u_c, u_hfix, u_tf, u_fogc, u_aref, attr[HVS_MAX_ATTR];
     uint32_t cgen;
-    float hfix[2], tf[4], fogc[4], aref;
+    float hfix[4], tf[4], fogc[4], aref;
 } Prog;
 static FsEntry s_fs[MAX_FS];
 static int s_nfs;
@@ -1178,11 +1451,13 @@ static Prog *vs_begin(VsEntry **out) {
     apply_raster();
     if (s_cur_prog != p->prog) { glUseProgram(p->prog); s_cur_prog = p->prog; }
     s_in_program = 1;
-    static struct { uint32_t x, y, w, h; float minz, maxz; } last_vp;
-    if (!s_vp_valid || memcmp(&last_vp, &R.vp, sizeof last_vp)) {
-        memcpy(&last_vp, &R.vp, sizeof last_vp);
+    static struct { Zone z; float minz, maxz; } last_vp;
+    s_etire = 0;
+    Zone z = zone_of(R.vp.x, R.vp.y, R.vp.w, R.vp.h);
+    if (!s_vp_valid || memcmp(&last_vp.z, &z, sizeof z) || last_vp.minz != R.vp.minz || last_vp.maxz != R.vp.maxz) {
+        last_vp.z = z; last_vp.minz = R.vp.minz; last_vp.maxz = R.vp.maxz;
         s_vp_valid = 1;
-        glViewport((GLint)R.vp.x, (GLint)R.vp.y, (GLsizei)R.vp.w, (GLsizei)R.vp.h);
+        glViewport(z.x, z.y, z.w, z.h);
         HOST_DEPTH_RANGE(R.vp.minz, R.vp.maxz);
     }
     for (int s = 0; s < k.nstages; s++) {
@@ -1198,10 +1473,10 @@ static Prog *vs_begin(VsEntry **out) {
         glUniform4fv(p->u_c, v->info.nconst, R.vsc);
         p->cgen = R.vsc_gen;
     }
-    float hx = 1.0f / (float)R.vp.w, hy = 1.0f / (float)R.vp.h, tf[4], fc[4], ar = (float)(rs[24] & 255u) / 255.0f;
+    float hf[4] = { 1.0f / (float)z.w, 1.0f / (float)z.h, z.kx, 0.0f }, tf[4], fc[4], ar = (float)(rs[24] & 255u) / 255.0f;
     color4(rs[60], tf);
     color4(rs[34], fc);
-    if (p->hfix[0] != hx || p->hfix[1] != hy) { glUniform2f(p->u_hfix, hx, hy); p->hfix[0] = hx; p->hfix[1] = hy; }
+    if (memcmp(p->hfix, hf, 16)) { glUniform4fv(p->u_hfix, 1, hf); memcpy(p->hfix, hf, 16); }
     if (p->u_tf != -1 && memcmp(p->tf, tf, 16)) { glUniform4fv(p->u_tf, 1, tf); memcpy(p->tf, tf, 16); }
     if (p->u_fogc != -1 && memcmp(p->fogc, fc, 16)) { glUniform4fv(p->u_fogc, 1, fc); memcpy(p->fogc, fc, 16); }
     if (p->u_aref != -1 && p->aref != ar) { glUniform1f(p->u_aref, ar); p->aref = ar; }
@@ -1319,7 +1594,9 @@ static void ex_tex_new(int i) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); t->s_mag = GL_LINEAR;
     t->s_au = t->s_av = GL_REPEAT;
     if (t->usage & 1u) {                                        /* cible de rendu */
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei)t->w, (GLsizei)t->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        if (t->ecran && s_wide != 0.0f) { t->pw = (uint32_t)s_screen_w; t->ph = (uint32_t)s_screen_h; }
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei)(t->pw ? t->pw : t->w), (GLsizei)(t->pw ? t->ph : t->h), 0,
+                     GL_RGBA, GL_UNSIGNED_BYTE, NULL);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         t->s_au = t->s_av = GL_CLAMP_TO_EDGE;
@@ -1330,7 +1607,8 @@ static void ex_depth_new(int i) {
     Res *s = &s_res[i];
     glGenRenderbuffers(1, &s->rb);
     glBindRenderbuffer(GL_RENDERBUFFER, s->rb);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, (GLsizei)s->w, (GLsizei)s->h);
+    if (s->ecran && s_wide != 0.0f) { s->pw = (uint32_t)s_screen_w; s->ph = (uint32_t)s_screen_h; }
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, (GLsizei)(s->pw ? s->pw : s->w), (GLsizei)(s->pw ? s->ph : s->h));
 }
 
 static GLenum buf_target(const Res *b) { return b->kind == RK_IB ? GL_ELEMENT_ARRAY_BUFFER : GL_ARRAY_BUFFER; }
@@ -1361,6 +1639,8 @@ static void ex_tex_free(int ti) {
     for (int s = 0; s < NSTAGES; s++) if (R.tex[s] == ti) R.tex[s] = 0;
     forget_fbos(t->gl);
     glDeleteTextures(1, &t->gl);
+    free(t->mini); t->mini = NULL;
+    if (t->flou) { glDeleteTextures(1, &t->flou); t->flou = 0; }
     for (int l = 0; l < 16; l++) if (t->surf[l]) __atomic_store_n(&s_res[t->surf[l]].kind, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&t->kind, 0, __ATOMIC_RELEASE);
 }
@@ -1458,10 +1738,27 @@ static int render_init(void) {
     return 1;
 }
 
+/* Format 16/9 : voulu par défaut, sauf avec un fichier « format_4_3.txt » dans le dossier de
+ * données (PES5_FORMAT=4:3 sur PC). Appelé une fois la taille de l'écran et celle du tampon
+ * arrière connues, avant toute création de texture côté OpenGL. */
+static int s_veut_large;
+static int want_large(void) {
+    const char *e = getenv("PES5_FORMAT");
+    if (e) return strcmp(e, "4:3") != 0;
+    char path[512];
+    host_os_data_path("format_4_3.txt", path, sizeof path);
+    return host_os_stat(path, NULL, NULL) != 0;
+}
+static void format_init(void) {
+    float f = ((float)s_screen_w / (float)s_screen_h) / ((float)D.bb_w / (float)D.bb_h);
+    s_wide = s_veut_large && f > 1.02f ? f : 0.0f;
+}
+
 static void render_main(void *arg) {
     (void)arg;
     STORE(s_render_tid, host_os_thread_id());
     int ok = render_init();
+    if (ok) format_init();
     STORE(s_init_state, ok ? 1 : -1);
     host_os_event_signal(s_ev_front);
     if (!ok) return;
@@ -1507,8 +1804,8 @@ static void rec_fvf_arrays(uint32_t type, uint32_t n, uint32_t vaddr, uint32_t s
     if (nv <= 0) return;
     if (!stride) { once("dessin sans pas entre les sommets (ignoré)"); return; }
     uint32_t *a;
-    uint8_t *p = cmd_begin(C_DRAW_FVF, 5, (uint32_t)nv * stride, &a);
-    a[0] = type; a[1] = n; a[2] = stride; a[3] = (uint32_t)nv; a[4] = 0;
+    uint8_t *p = cmd_begin(C_DRAW_FVF, 6, (uint32_t)nv * stride, &a);
+    a[0] = type; a[1] = n; a[2] = stride; a[3] = (uint32_t)nv; a[4] = 0; a[5] = g_pes5_decoupe;
     memcpy(p, G2H(vaddr), (size_t)nv * stride);
     cmd_end(0);
 }
@@ -1525,8 +1822,8 @@ static void rec_fvf_indexed(uint32_t type, uint32_t n, uint32_t idx_addr, int id
     if (hi - lo > 65535u) { once("dessin indexé de plus de 65536 sommets (ignoré)"); return; }
     if (!stride) { once("dessin sans pas entre les sommets (ignoré)"); return; }
     uint32_t nv = hi - lo + 1, ibytes = ((uint32_t)ni * 2u + 7u) & ~7u, *a;
-    uint8_t *p = cmd_begin(C_DRAW_FVF, 5, ibytes + nv * stride, &a);
-    a[0] = type; a[1] = n; a[2] = stride; a[3] = nv; a[4] = (uint32_t)ni;
+    uint8_t *p = cmd_begin(C_DRAW_FVF, 6, ibytes + nv * stride, &a);
+    a[0] = type; a[1] = n; a[2] = stride; a[3] = nv; a[4] = (uint32_t)ni; a[5] = g_pes5_decoupe;
     uint16_t *ix = (uint16_t *)p;
     for (int i = 0; i < ni; i++) ix[i] = (uint16_t)(index_at(idx_addr, idx32, i) - lo);
     memcpy(p + ibytes, G2H(vbase + (base_vertex + lo) * stride), (size_t)nv * stride);
@@ -1753,6 +2050,17 @@ static void image_longue(void) {
     g_pes5_present_t = t;
 }
 
+/* Entre deux images : 16/9 dès que le jeu tourne (0xB0E1D8 vaut 1 dès sa deuxième image), menus
+ * comme matchs. La première image, avant que le jeu ait tout réglé, reste en 4:3. */
+static void format_image(void) {
+    uint32_t large = s_wide != 0.0f && MEM32(PES5_PARTIE) != 0;
+    if ((int)large == D.large) return;
+    put_state(C_LARGE, 1, &large, NULL, 0);
+    g_pes5_largeur = large ? (double)s_wide : 1.0;
+    MEM8(0xE97FD0) = 1;                     /* matrices de la caméra à refaire (sub_0042DCA0) */
+    host_log("  format : %s à partir de l'image %u", large ? "16/9" : "4/3", D.frames + 1);
+}
+
 static void dv_Present(void) {
     check_thread();
     if (s_nshots < 0) load_shots();
@@ -1792,6 +2100,7 @@ static void dv_Present(void) {
     cmd_begin(C_PRESENT, 2, 0, &a);
     a[0] = D.frames; a[1] = shot;
     cmd_end(1);
+    format_image();
     /* Une image d'avance au plus : la précédente doit être affichée. */
     WAIT_RENDER(LOAD(s_done_frames) + 1u >= D.frames);
     uint32_t now = host_os_ticks_ms();
@@ -1835,9 +2144,11 @@ static void dv_GetGammaRamp(void) {
     STDCALL_RET(2, 0);
 }
 
+static int s_creation_ecran;           /* tampon arrière et sa profondeur en cours de création */
 static int new_texture(uint32_t w, uint32_t h, uint32_t levels, uint32_t usage, uint32_t fmt, uint32_t pool) {
     int i = res_new(RK_TEX);
     Res *t = &s_res[i];
+    t->ecran = s_creation_ecran;
     if (!levels) { levels = 1; for (uint32_t m = w > h ? w : h; m > 1; m >>= 1) levels++; }
     t->w = w; t->h = h; t->levels = levels; t->usage = usage; t->fmt = fmt; t->pool = pool;
     put1(C_TEX_NEW, (uint32_t)i);
@@ -1882,6 +2193,7 @@ static int new_depth(uint32_t w, uint32_t h, uint32_t fmt) {
     int i = res_new(RK_SURF);
     Res *s = &s_res[i];
     s->w = w; s->h = h; s->fmt = fmt; s->depth = 1; s->usage = 2;
+    s->ecran = s_creation_ecran;
     put1(C_DEPTH_NEW, (uint32_t)i);
     return i;
 }
@@ -1902,8 +2214,9 @@ static void dv_CreateRenderTarget(void) {
 
 static void dv_SetRenderTarget(void) {
     uint32_t rt = ARG(1), ds = ARG(2);
-    uint32_t a[2] = { rt ? (uint32_t)IDX_OF(rt) : 0u, ds ? (uint32_t)IDX_OF(ds) : 0u };
-    put_state(C_RT, 2, a, NULL, 0);
+    uint32_t a[3] = { rt ? (uint32_t)IDX_OF(rt) : 0u, ds ? (uint32_t)IDX_OF(ds) : 0u, 0 };
+    a[2] = (a[0] ? (int)a[0] : D.rt) == D.bb_surf || (ds && ds == MEM32(PES5_SCENE_DEPTH));
+    put_state(C_RT, 3, a, NULL, 0);
     STDCALL_RET(3, D3D_OK_);
 }
 static void addref_surface(int s) {
@@ -1930,7 +2243,8 @@ static void dv_Clear(void) {
 }
 
 static void dv_SetTransform(void) {
-    if (xform_slot(&D, ARG(1))) { uint32_t a[1] = { ARG(1) }; put_state(C_XFORM, 1, a, G2H(ARG(2)), 64); }
+    float *slot = xform_slot(&D, ARG(1));
+    if (slot && memcmp(slot, G2H(ARG(2)), 64)) { uint32_t a[1] = { ARG(1) }; put_state(C_XFORM, 1, a, G2H(ARG(2)), 64); }
     STDCALL_RET(3, D3D_OK_);
 }
 static void dv_GetTransform(void) {
@@ -2022,9 +2336,47 @@ static void dv_DrawIndexedPrimitive(void) {
                     D.base_vertex);
     STDCALL_RET(6, D3D_OK_);
 }
+#if !defined(__vita__)
+/* Diagnostic : PES5_TRACE_2D=<image>[-<image>] journalise les dessins 2D (sommets déjà
+ * transformés) de ces images (une sur 60 pour une longue série) : position, texture et adresses de retour trouvées sur la pile
+ * du jeu (les fonctions qui ont demandé le dessin). */
+static void trace_2d(uint32_t n, uint32_t data, uint32_t stride) {
+    static uint32_t de = 1, a = 0;
+    if (de == 1 && a == 0) {
+        const char *e = getenv("PES5_TRACE_2D"), *t = e ? strchr(e, '-') : NULL;
+        de = e ? (uint32_t)strtoul(e, NULL, 10) : 0;
+        a = t ? (uint32_t)strtoul(t + 1, NULL, 10) : de;
+    }
+    if (!de || D.frames < de || D.frames > a || (a - de > 60 && D.frames % 60) || (D.vs & 0xEu) != 4u) return;
+    float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+    for (uint32_t i = 0; i < n; i++) {
+        float x = u2f(MEM32(data + i * stride)), y = u2f(MEM32(data + i * stride + 4));
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+    }
+    char b[256] = "";
+    int len = 0, k = 0;
+    uint32_t arg = 0;                               /* premier argument de la fonction la plus proche */
+    for (uint32_t sp = g_esp; sp < g_esp + 0x600 && k < 9; sp += 4) {
+        uint32_t r = MEM32(sp);
+        if (r > 0x401000u && r < 0xACC000u && MEM8(r - 5) == 0xE8 && len < 230) { if (!k) arg = MEM32(sp + 4); len += snprintf(b + len, sizeof b - (size_t)len, " %06X", r); k++; }
+    }
+    host_log("  2D image %u : x %.1f à %.1f, y %.1f à %.1f, texture %d, argument 0x%X, appelé par%s", D.frames, x0, x1, y0, y1, D.tex[0], arg, b);
+}
+#endif
+
 static void dv_DrawPrimitiveUP(void) {
     if (D.vs & 1u) rec_vs_up(ARG(1), ARG(2), ARG(3), ARG(4));
-    else rec_fvf_arrays(ARG(1), ARG(2), ARG(3), ARG(4));
+    else {
+#if !defined(__vita__)
+        GLenum mode;
+        int nv = prim_mode(ARG(1), ARG(2), &mode);
+        if (nv > 0) trace_2d((uint32_t)nv, ARG(3), ARG(4));
+#endif
+        rec_fvf_arrays(ARG(1), ARG(2), ARG(3), ARG(4));
+    }
     STDCALL_RET(5, D3D_OK_);
 }
 static void dv_DrawIndexedPrimitiveUP(void) {
@@ -2068,11 +2420,16 @@ static void dv_SetVertexShader(void) {
 }
 static void dv_GetVertexShader(void) { MEM32(ARG(1)) = D.vs; STDCALL_RET(2, D3D_OK_); }
 static void dv_DeleteVertexShader(void) { STDCALL_RET(2, D3D_OK_); }
+/* Les réglages déjà en place ne sont pas renvoyés au fil de rendu : D reflète tout ce qui a
+ * été inscrit (apply), et le jeu renvoie souvent les mêmes valeurs à chaque modèle
+ * (brouillard, lumières, matrices). Au profil d'un match, ces appels prenaient près de 7 %
+ * du fil du jeu. */
 static void dv_SetVertexShaderConstant(void) {
     uint32_t reg = ARG(1), n = ARG(3);
     if (reg < 96) {
         uint32_t a[2] = { reg, reg + n <= 96 ? n : 96 - reg };
-        put_state(C_VSC, 2, a, G2H(ARG(2)), 16u * a[1]);
+        const void *src = G2H(ARG(2));
+        if (memcmp(D.vsc + 4 * reg, src, 16u * a[1])) put_state(C_VSC, 2, a, src, 16u * a[1]);
     }
     STDCALL_RET(4, D3D_OK_);
 }
@@ -2084,7 +2441,7 @@ static void dv_GetVertexShaderConstant(void) {
 static void dv_SetStreamSource(void) {
     if (ARG(1) < 16) {
         uint32_t a[3] = { ARG(1), ARG(2) ? (uint32_t)IDX_OF(ARG(2)) : 0u, ARG(3) };
-        put_state(C_STREAM, 3, a, NULL, 0);
+        if ((uint32_t)D.svb[a[0]] != a[1] || D.sstride[a[0]] != a[2]) put_state(C_STREAM, 3, a, NULL, 0);
     }
     STDCALL_RET(4, D3D_OK_);
 }
@@ -2096,7 +2453,7 @@ static void dv_GetStreamSource(void) {
 }
 static void dv_SetIndices(void) {
     uint32_t a[2] = { ARG(1) ? (uint32_t)IDX_OF(ARG(1)) : 0u, ARG(2) };
-    put_state(C_INDICES, 2, a, NULL, 0);
+    if ((uint32_t)D.ib != a[0] || D.base_vertex != a[1]) put_state(C_INDICES, 2, a, NULL, 0);
     STDCALL_RET(3, D3D_OK_);
 }
 static void dv_GetIndices(void) {
@@ -2105,7 +2462,11 @@ static void dv_GetIndices(void) {
     STDCALL_RET(3, D3D_OK_);
 }
 static void dv_CreatePixelShader(void) { MEM32(ARG(2)) = 3u + 2u * (uint32_t)s_nps++; STDCALL_RET(3, D3D_OK_); }
-static void dv_SetPixelShader(void) { uint32_t a[1] = { ARG(1) }; put_state(C_PS, 1, a, NULL, 0); STDCALL_RET(2, D3D_OK_); }
+static void dv_SetPixelShader(void) {
+    uint32_t a[1] = { ARG(1) };
+    if (D.ps != a[0]) put_state(C_PS, 1, a, NULL, 0);
+    STDCALL_RET(2, D3D_OK_);
+}
 static void dv_GetPixelShader(void) { MEM32(ARG(1)) = D.ps; STDCALL_RET(2, D3D_OK_); }
 static void dv_DeletePixelShader(void) { STDCALL_RET(2, D3D_OK_); }
 static void dv_SetPixelShaderConstant(void) { STDCALL_RET(4, D3D_OK_); }
@@ -2452,6 +2813,10 @@ uint32_t host_port_d3d8_create_device(uint32_t pp) {
 
     D.bb_w = MEM32(pp) ? MEM32(pp) : 640;
     D.bb_h = MEM32(pp + 4) ? MEM32(pp + 4) : 480;
+    D.ecran = 1;
+    s_veut_large = want_large();
+    if (!s_threaded) format_init();
+    s_creation_ecran = 1;
     D.bb_tex = new_texture(D.bb_w, D.bb_h, 1, 1, F_A8R8G8B8, 0);
     D.bb_surf = res_new(RK_SURF);
     s_res[D.bb_surf].owner = D.bb_tex;
@@ -2461,6 +2826,7 @@ uint32_t host_port_d3d8_create_device(uint32_t pp) {
         D.auto_ds = new_depth(D.bb_w, D.bb_h, MEM32(pp + 36));
         s_res[D.auto_ds].refs = 1000000;
     }
+    s_creation_ecran = 0;
     D.rt = D.bb_surf;
     D.ds = D.auto_ds;
     D.rs[7] = D.auto_ds ? 1u : 0u;
@@ -2476,6 +2842,7 @@ uint32_t host_port_d3d8_create_device(uint32_t pp) {
         host_log("  *** Direct3D : fil de rendu impossible à créer : rendu dans le thread du jeu");
         s_threaded = 0;
         if (!render_init()) { host_log("*** ARRÊT : affichage impossible (voir le message ci-dessus)"); host_os_exit(2); }
+        format_init();
         run_pending();
     }
     if (s_threaded) {
@@ -2488,5 +2855,7 @@ uint32_t host_port_d3d8_create_device(uint32_t pp) {
     host_log("  Direct3D : périphérique créé sur OpenGL, tampon arrière %ux%u, écran %dx%d, rendu %s",
              D.bb_w, D.bb_h, s_screen_w, s_screen_h,
              s_threaded ? "dans un fil séparé" : "dans le thread du jeu (PES5_RENDU=direct)");
+    if (s_wide != 0.0f) host_log("  format : 16/9 (champ élargi de %.0f %%) ; format_4_3.txt dans le dossier de données pour le 4/3", (s_wide - 1.0f) * 100.0f);
+    else host_log("  format : 4/3 partout");
     return s_dev_obj;
 }

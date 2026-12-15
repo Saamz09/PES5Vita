@@ -2,6 +2,22 @@
 
 ## Next version
 
+- 16:9 on the Vita's whole screen, at 960×544. Matches show more of the pitch on both sides without stretching
+  anything, and the game draws what it used to leave out at the edges. The score, radar, names and player markers keep
+  their place and shape; the marker of the controlled player now follows them into the added sides. Menu title bars
+  reach the screen's edges, the scrolling help text stays inside its frame, and full-screen pictures (Konami logo,
+  title screen) stay undistorted. A `format_4_3.txt` file in `ux0:data/pes5/` brings back the original 4:3 picture.
+- Faster game code on the Vita, which pays for the wider view: 16:9 matches run at 59.9 fps median, as 4:3 did
+  (52.7 fps without these changes). Integer divisions in the translated code take a 32-bit shortcut when the numbers
+  allow it (the Vita's processor has no division instruction), the Direct3D layer no longer passes on settings that
+  are already in place, and two functions of the 3D engine (object visibility test, sprite coordinates) are
+  hand-written. 4:3 benefits as well.
+- Master League works: the formation screen opens, and the next match is played against the right opponent. Until
+  now, both sides of the match were the same club and neither got the player's controller. The cause was a fault in
+  the translation of the game's calendar code, present since v1.0, on the Vita and on PC. Five other jumps of the
+  same shape are fixed with it.
+- Updating rebuilds the translated C once (about 15 minutes), because `tools/pe2xrecomp/patch_c.py` changed; on the
+  Vita, the shaders are compiled again once, at the first launch.
 - `construire.sh` finds `PES5.exe` by itself when it is not in `game/`: next to the repository's folder, in the
   game's install folder (from the registry) or in the usual install folders. The `game/` folder now exists in a fresh
   clone, with a `LISEZMOI.txt`.

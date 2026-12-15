@@ -96,7 +96,7 @@ Les étapes :
 1. **Désassemblage** de `PES5.exe`, avec les points d'entrée observés de `tools/pe2xrecomp/seeds_observed.txt`.
 2. **Traduction en C**, puis **découpage** en 51 lots.
 3. **Passes sur le C traduit** :
-   - `patch_c.py` : rythme des images et compteur de tours ;
+   - `patch_c.py` : rythme des images, compteur de tours, format 16/9, et six sauts mal traduits (dont celui du calendrier de la Ligue des Masters) ;
    - `x87_regs.py` : pile x87 en registres ;
    - `regs_locaux.py` : registres x86 en variables locales.
 4. **Tables de répartition**.
@@ -160,6 +160,7 @@ Un fichier de ce nom dans `ux0:data/pes5/`, même vide, change le comportement s
 | `son_coupe.txt` | coupe la sortie du son |
 | `journal_immediat.txt` | écrit chaque ligne du journal tout de suite (pour chercher un plantage ; plus lent) |
 | `rendu_direct.txt` | dessine dans le thread du jeu au lieu d'un second cœur (comparaison, plus lent) |
+| `format_4_3.txt` | image 4/3 d'origine, avec des bandes noires, au lieu du 16/9 (voir [portage-vita.md](portage-vita.md#format-169-7-décembre-2026)) |
 | `captures.txt` | captures BMP aux numéros d'image listés, séparés par des virgules (diagnostic : chaque capture fige le jeu ~1 s) |
 | `attentes.txt` | journalise les attentes du thread du jeu à partir des images listées (diagnostic) |
 | `arret_winmain` | arrête le jeu juste avant `WinMain` (débogage du démarrage) |

@@ -33,6 +33,32 @@ Corrections :
 2. Compteur de tours de la boucle du jeu (sub_00401BB0, un tour = un pas du match, affiché
    ou non) : g_pes5_tours, défini dans runtime/common/host_runtime.c, sert à mesurer la
    vitesse réelle du match (60 tours/s = vitesse normale).
+
+3. Format 16/9 : élargit le test « hors champ » du jeu de g_pes5_largeur (1 en 4:3, défini dans
+   runtime/common/host_runtime.c), pour que les objets des côtés ajoutés soient dessinés.
+   - sub_00425B10 calcule à chaque image les plans de vue à partir de la largeur (0xE97CFC),
+     la hauteur et la focale : test par sphère (sub_00425CC0) ;
+   - sub_0042DCA0 calcule les matrices de la caméra ; 0xE97EC0 (vue x projection) ne sert
+     qu'au test par boîte (sub_00426D50) : sa colonne x est divisée par g_pes5_largeur.
+   - sub_009B53C0 bloque au bord de l'écran le repère du joueur dirigé (numéro et flèche) quand
+     le joueur sort de l'image ; sub_009B4490 y garde son étiquette. Le bord est la moitié de la
+     largeur logique (0x3B796C4, 512), élargie elle aussi.
+   - sub_0059E620 dessine la file des objets texte : g_pes5_decoupe signale à la couche Direct3D
+     les deux objets du texte défilant du bas des menus (sub_00461D50, pointeurs en 0xF7C15C et
+     0xF7C168), qu'elle découpe au bord de l'image 4/3 comme à l'origine.
+   L'image elle-même est élargie par la couche Direct3D (host_port_d3d8_dev.c).
+
+4. Drapeau Z lu dans un registre déjà réécrit (Ligue des Masters : formation inaccessible, même
+   équipe des deux côtés du match).
+   Pour le reste signé d'une division par 2, le compilateur du jeu écrit
+   « and r, 0x80000001 ; jns 1f ; dec r ; or r, -2 ; inc r ; 1: », charge ensuite une autre
+   valeur dans r (mov, movzx ou cdq, qui ne touchent pas aux drapeaux), puis saute selon le
+   drapeau Z du reste. À cette jonction, xboxrecomp teste r lui-même (« __zf_from_dest »), donc
+   la nouvelle valeur. Les deux chemins (and, inc) gardent déjà le reste dans _fa : le saut le
+   lit là. Six sauts ont cette forme dans tout le C traduit (tools/pe2xrecomp/cherche_zf_jonction.py).
+   sub_009EAA40 donne l'équipe à domicile ou à l'extérieur d'un match du calendrier : elle
+   rendait toujours celle à domicile. La Ligue des Masters ne trouvait donc jamais le match du
+   joueur, mettait deux fois la même équipe dans le match et n'y donnait de manette à personne.
 """
 import pathlib
 import re
@@ -41,6 +67,13 @@ import sys
 # Tranche suivante dans le futur, alors que le jeu est en retard (mode strict, tranches
 # demandées déjà passées) : condition commune aux deux horloges.
 LATE = "MEM32(esp + 0x24) != 0 && (int32_t)MEM32(esp + 0x14) >= (int32_t)MEM32(esp + 0x1C)"
+
+
+def zf_reste(func, label, reg, op, cible, desc):
+    """Correction 4 : le saut lit le drapeau Z du reste dans _fa, pas le registre réécrit."""
+    return (func, label,
+            f"    if (({reg} {op} 0)) goto {cible}; /* {desc} */",
+            f"    if ((_fa {op} 0)) goto {cible}; /* {desc}, (corrigé) Z du reste, pas {reg} réécrit */")
 
 PATCHES = [
     # (fonction, étiquette ou None pour le début de la fonction, ligne d'origine, ligne corrigée)
@@ -71,6 +104,42 @@ PATCHES = [
      "    PUSH32(esp, 0x00401D42u); RECOMP_ABI_CALL(0x00431D90u, sub_00431D90); /* call 0x00431D90 */",
      "    { extern volatile uint32_t g_pes5_tours; g_pes5_tours++; } /* (ajout) tours de la boucle du jeu */"
      " PUSH32(esp, 0x00401D42u); RECOMP_ABI_CALL(0x00431D90u, sub_00431D90); /* call 0x00431D90 */"),
+    # Format 16/9 : test « hors champ » élargi.
+    ("sub_00425B10", None,
+     "    uint32_t _fa = 0, _fb = 0;",
+     "    uint32_t _fa = 0, _fb = 0; extern volatile double g_pes5_largeur; /* (ajout) */"),
+    ("sub_00425B10", "loc_00425B10",
+     "    fp_push((double)SMEM32(0xE97CFC)); /* fild */",
+     "    fp_push((double)SMEM32(0xE97CFC) * g_pes5_largeur); /* fild, (corrigé) largeur de vue 16/9 */"),
+    ("sub_0042DCA0", "loc_0042E0C6",
+     "    POP32(esp, edi);",
+     "    { extern volatile double g_pes5_largeur; float _k = (float)(1.0 / g_pes5_largeur); MEMF(0xE97EC0) *= _k;"
+     " MEMF(0xE97ED0) *= _k; MEMF(0xE97EE0) *= _k; MEMF(0xE97EF0) *= _k; } /* (ajout) largeur de vue 16/9 */"
+     " POP32(esp, edi);"),
+    # Format 16/9 : bords gauche et droit du repère du joueur dirigé et de son étiquette.
+    ("sub_009B53C0", "loc_009B55AC",
+     "    ecx = (uint32_t)(int32_t)SMEM16(0x3B796C4);",
+     "    { extern volatile double g_pes5_largeur;"
+     " ecx = (uint32_t)(int32_t)(SMEM16(0x3B796C4) * g_pes5_largeur + 0.5); } /* (corrigé) bords en 16/9 */"),
+    ("sub_009B4490", "loc_009B4490",
+     "    eax = (uint32_t)(int32_t)SMEM16(0x3B796C4);",
+     "    { extern volatile double g_pes5_largeur;"
+     " eax = (uint32_t)(int32_t)(SMEM16(0x3B796C4) * g_pes5_largeur + 0.5); } /* (corrigé) bords en 16/9 */"),
+    # Format 16/9 : texte défilant du bas des menus, découpé au bord de l'image 4/3.
+    ("sub_0059E620", "loc_0059E6BB",
+     "    ecx = MEM32(ebp + 4);",
+     "    ecx = MEM32(ebp + 4); { extern volatile uint32_t g_pes5_decoupe;"
+     " g_pes5_decoupe = ecx != 0 && (ecx == MEM32(0xF7C15Cu) || ecx == MEM32(0xF7C168u)); } /* (ajout) */"),
+    ("sub_0059E620", "loc_0059E6C2",
+     "    edx = MEM32(ebp + 0x18);",
+     "    { extern volatile uint32_t g_pes5_decoupe; g_pes5_decoupe = 0; } /* (ajout) */ edx = MEM32(ebp + 0x18);"),
+    # Drapeau Z du reste signé par 2, relu après un mov, movzx ou cdq dans le même registre.
+    zf_reste("sub_00586BA0", "loc_00586BDE", "eax", "==", "loc_00586C17", "je: equal / zero"),
+    zf_reste("sub_00586BA0", "loc_00586D8F", "eax", "==", "loc_00586E2A", "je: equal / zero"),
+    zf_reste("sub_00586BA0", "loc_00586EF2", "eax", "==", "loc_00586FA0", "je: equal / zero"),
+    zf_reste("sub_00684690", "loc_006847AE", "edx", "!=", "loc_006847C6", "jne: not equal / not zero"),
+    zf_reste("sub_00852260", "loc_00852304", "edx", "!=", "loc_0085230D", "jne: not equal / not zero"),
+    zf_reste("sub_009EAA40", "loc_009EAB50", "eax", "!=", "loc_009EAB6F", "jne: not equal / not zero"),
 ]
 
 LABEL = re.compile(r"^loc_[0-9A-F]{8}: ;$")

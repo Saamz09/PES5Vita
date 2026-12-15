@@ -552,6 +552,91 @@ La première version native allait déjà deux fois plus vite que la traduction 
 - Elle montre aussi la scène la plus lente vue jusqu'ici : 18 images/s pendant une vingtaine de secondes, en match, vers l'image 6000. On y compte 500 à 580 dessins par shader et par image (contre 100 à 300 d'ordinaire), et 22 000 appels indirects par image. Le rendu prend 24 à 28 ms par image et le thread du jeu 54 ms.
 - Le saut d'images garde le jeu à 50-57 tours/s. La scène n'a pas été identifiée.
 
+## Format 16/9 (7 décembre 2026)
+
+Le jeu ne connaît que le 4/3 (640×480). Jusqu'ici, l'image était posée au centre de l'écran de la Vita, avec des bandes noires. Elle occupe maintenant tout l'écran 16/9, à 960×544. Le fichier `format_4_3.txt` dans `ux0:data/pes5/` (`PES5_FORMAT=4:3` sur PC) rend l'ancien affichage.
+
+**Principe : élargir le champ, sans rien étirer.**
+
+Le jeu dessine chaque image, menus compris, dans une texture de scène, qu'il pose ensuite sur le tampon arrière avec un rectangle plein écran. En 16/9 (`runtime/port/host_port_d3d8_dev.c`) :
+
+- le tampon arrière et les textures de scène ont la taille de l'écran ; on les reconnaît à leur surface de profondeur (0xE95468) ;
+- l'abscisse de découpage des dessins 3D est multipliée par 1/s, avec s = (960/544)/(4/3) = 1,32 (uniforme `hfix` des shaders, matrice de projection du pipeline fixe) ;
+- l'image 4/3 d'origine occupe donc le centre sans déformation, et ce qui dépassait de chaque côté devient visible : 32 % de champ en plus.
+
+**Ce que le jeu ne dessinait pas.** Le jeu écarte les objets hors champ ; il faut donc élargir son test en même temps que l'image. `g_pes5_largeur` vaut s en 16/9 et 1 en 4/3, et `tools/pe2xrecomp/patch_c.py` corrige le C traduit en trois points :
+
+- `sub_00425B10` calcule les plans de vue à partir de la largeur de vue (0xE97CFC), pour le test par sphère ;
+- `sub_0042DCA0` calcule la matrice vue × projection 0xE97EC0, qui ne sert qu'au test par boîte (`sub_00426D50`) : sa colonne x est divisée par s ;
+- `sub_009B53C0` bloque le repère du joueur dirigé (numéro et flèche) au bord de l'écran quand le joueur sort de l'image, et `sub_009B4490` y garde son étiquette. Le bord vaut la moitié de la largeur logique (0x3B796C4, 512), élargie elle aussi. Sans cela, le repère restait au bord 4/3 alors que le joueur était visible dans le côté ajouté. Ce code a été trouvé en relevant qui appelle `sub_0059EFF0` (position d'un sprite) avec exactement ±256.
+
+**Les dessins 2D** (sommets déjà transformés) gardent leur place et leurs proportions dans l'image 4/3 centrale : score, radar, noms, repères. Quatre cas sont traités à part :
+
+| Dessin | Exemple | Traitement |
+|---|---|---|
+| couvre toute la largeur | fondus, voiles, pose de la scène, fonds des menus | étiré jusqu'aux bords |
+| bandeau (au moins 1/8 de la largeur, 3 fois plus large que haut) qui touche l'ancien bord ou le dépasse d'au plus 64 | titre des menus, barres des noms d'équipes | ce bord rejoint celui de l'écran |
+| image fixe plein écran (texture d'au moins 256×256 posée exactement sur tout l'écran) | logo Konami, écran JFA, écran titre | gardée en 4/3 au centre, côtés remplis (voir plus bas) |
+| texte défilant du bas des menus | aide de chaque menu | découpé au bord de l'image 4/3, comme à l'origine |
+
+- **Côtés d'une image fixe.** Au chargement d'une telle texture, le fil de rendu en garde une miniature floue de 64 pixels de large. Si la colonne du bord est unie, elle est prolongée : le blanc du logo Konami va jusqu'aux bords. Sinon, la miniature est étirée sur tout l'écran et assombrie, comme une image 4/3 à la télévision. Étirer l'écran titre aurait élargi les visages et les logos de 32 %.
+- **Texte défilant.** `sub_00461D50` fait défiler deux objets texte (pointeurs en 0xF7C15C et 0xF7C168). `patch_c.py` signale à la couche Direct3D (`g_pes5_decoupe`) le moment où `sub_0059E620` dessine l'un d'eux. Ses lettres sont alors découpées au bord 4/3 ; sans cela, elles sortaient de leur cadre et défilaient dans les côtés.
+
+**Vérifications sur PC** (`pes5_port.exe`, match scripté) :
+
+- matchs, menus, écran titre et logos capturés en 16/9 ;
+- en 4/3, le menu stable (image 3300) est identique au pixel près à la version d'avant ; les seuls écarts tombent pendant les fondus d'entrée, qui ne tombent pas exactement sur la même image d'une partie à l'autre ;
+- seules les lignes corrigées changent dans le C traduit.
+
+Le diagnostic `PES5_TRACE_2D` (voir runtime-pc.md) a servi à reconnaître chaque dessin.
+
+Les textes des shaders ont changé : à la première partie après la mise à jour, la Vita les compile une fois de plus.
+
+**Piège de l'empaquetage.** Avec ce code en plus, `vita-elf-create` s'arrêtait sans message (code 127). Il range ses tables entre la fin du segment de code et le segment de données, placé au bloc de 64 Ko suivant, et il ne restait que 2 120 octets entre les deux : 3 Ko ne suffisent pas, 7 Ko oui. Ni le code ni les fonctions de la libm n'y étaient pour rien, puisque 4 Ko de remplissage ajoutés à l'ancien runtime le faisaient aussi planter. `runtime/vita/build_vita.sh` mesure maintenant cet écart après l'édition de liens. Sous 16 Ko, il ajoute une marge dans `.rodata` qui pousse les données au bloc suivant, puis refait l'édition de liens.
+
+## Vitesse du 16/9 (15 décembre 2026)
+
+**Le coût du 16/9.** Avec 32 % de champ en plus, le jeu dessine plus d'objets : 301 dessins par image au lieu de 218 à 225 sur un match complet. La puce graphique suit, mais pas le fil du jeu, qui prépare chaque objet : son code passait de 15–16 ms à 19,5 ms par image, au-delà des 16,7 ms d'un rafraîchissement. Le match gardait sa vitesse (58,5 tours/s), mais le jeu sautait des images : 52,7 images/s en médiane au lieu de 59,9, et 38 % des fenêtres de 5 s sous 50 images/s.
+
+**Le profil** (version de profil, match complet en 16/9, comparé à celui du 1er décembre en 4/3) ne montrait pas de goulet unique : le moteur 3D du jeu prenait 24 % de temps en plus, les appels Direct3D de la couche du portage 19 % de plus. Trois changements, qui profitent aussi au 4/3 :
+
+- **Divisions** (`runtime/vita/host_div_vita.S`). Le code traduit contient 4 137 divisions x86 (`div`, `idiv`), écrites comme des divisions 64 bits en C. Le Cortex-A9 n'a pas d'instruction de division, et GCC appelait donc `__aeabi_uldivmod` ou `__aeabi_ldivmod` de libgcc, lentes, même quand edx vaut 0 ou prolonge seulement le signe de eax (`xor edx, edx`, `cdq` : presque toujours). L'édition de liens (`-Wl,--wrap`) envoie maintenant ces appels vers un raccourci. Quand le dividende et le diviseur tiennent en 32 bits, il passe par la division 32 bits de libgcc ; sinon (diviseur nul, INT_MIN / -1, grands nombres), il appelle la version d'origine. Le code traduit n'est pas touché. Au lancement, `host_div_selftest` compare les deux versions sur 40 000 cas et note le résultat au journal.
+- **Réglages Direct3D en double** (`runtime/port/host_port_d3d8_dev.c`). Les constantes de shader, flux de sommets, index, matrices et pixel shader déjà en place ne sont plus inscrits dans la file du fil de rendu : la copie de l'état côté jeu (D) le reflète exactement, y compris à la libération d'un tampon. Le jeu renvoie les mêmes constantes à chaque modèle (brouillard, lumières) ; `SetVertexShaderConstant` coûtait à lui seul 33 ms par seconde de match.
+- **Deux fonctions natives** (`runtime/common/host_native.c`, liste dans `runtime/vita/native_functions.txt`) :
+  - `sub_00426C00`, le test de visibilité de chaque objet, en SSE : les coins de sa boîte passent par la matrice 0xF75AB0 ;
+  - `sub_004195F0`, qui décode les coordonnées compactées des sprites et du texte, avec deux divisions et des calculs x87.
+
+  Mêmes opérations dans le même ordre, donc mêmes résultats au bit près. Sur PC, `PES5_NATIVE_TEST=1` compare 60 000 appels à la traduction, sans écart ; un premier essai avait trouvé le cas d'un objet sans coin, où l'original laisse dans edx le dernier mot de matrice lu.
+
+**Vérifications sur PC** : autotest des natives sans écart, et un match scripté en 16/9 qui s'affiche correctement (terrain, joueurs, ombres, tribunes, interface).
+
+**Résultats sur la Vita** (match complet, fenêtres de 300 images où le jeu dessine en 3D) :
+
+| | 4/3 (1er décembre) | 16/9 avant | 16/9 maintenant |
+|---|---|---|---|
+| Images/s (médiane) | 59,9 | 52,7 | 59,9 |
+| Fenêtres à 58 images/s ou plus | 75 à 84 % | 22 % | 74 % |
+| Fenêtres sous 50 images/s | 6 à 9 % | 38 % | 16 % |
+| Code du jeu par image | 15,3 à 16,3 ms | 19,5 ms | 14,5 ms |
+| Images de plus de 200 ms, pour 100 fenêtres | 27 | 50 | 16 |
+
+Le code du jeu par image est maintenant plus court qu'en 4/3 avant ces changements. Les fenêtres encore sous 50 images/s sont des scènes très chargées, avec 625 dessins par image en moyenne (gros plans sur le public, par exemple). Le fil de rendu y est lui aussi au-delà de 16,7 ms : 17 ms de dessins.
+
+## Ligue des Masters : un saut mal traduit (15 décembre 2026)
+
+**Le défaut** (signalé sur la Vita, reproduit sur PC avec la même sauvegarde) : dans la Ligue des Masters, le vestiaire ne donnait pas accès à la formation (l'écran s'ouvrait et se refermait aussitôt), et le match opposait deux fois le même club. Il existait depuis la v1.0, sans lien avec le 16/9 ni avec les optimisations.
+
+**La recherche.** Une version de diagnostic du jeu PC (non versionnée) note la première exécution de chaque fonction, surveille des zones de mémoire et suit, bloc par bloc, les fonctions choisies. Le chemin :
+- l'écran de formation se referme parce qu'aucune des deux fiches d'équipe du match n'a de manette (octet 0xFF) ;
+- `sub_00A1F000` prépare ces fiches à partir des deux équipes du prochain match, 0x399B78C et 0x399B78D, que `sub_00A10550` cherche dans le calendrier de la journée ;
+- ces deux octets restaient à 0 : pour chaque match de la journée, `sub_009EAA40` rendait la même équipe à domicile et à l'extérieur, et aucun match n'était retenu.
+
+**La cause.** Pour le reste signé d'une division par 2, le compilateur du jeu écrit `and eax, 0x80000001 ; jns 1f ; dec eax ; or eax, -2 ; inc eax ; 1:`. Dans `sub_009EAA40`, il charge ensuite le côté demandé par `mov al, [esp+0x20]`, qui ne touche pas aux drapeaux, puis saute selon le drapeau Z du reste. À cette jonction, les deux arrivées (`and`, `inc`) fixent Z sur eax par des opérations différentes. xboxrecomp teste alors eax lui-même (`__zf_from_dest`), donc après le `mov` : le saut suivait le côté demandé au lieu de la parité, et les deux côtés lisaient la même case.
+
+**La correction** (`tools/pe2xrecomp/patch_c.py`, correction 4) : le saut lit `_fa`, où les deux arrivées ont déjà gardé le résultat. `tools/pe2xrecomp/cherche_zf_jonction.py` cherche cette forme dans tout le C traduit : six sauts (`sub_00586BA0` trois fois, `sub_00684690`, `sub_00852260`, `sub_009EAA40`), tous après ce même calcul de parité suivi d'un `mov`, `movzx` ou `cdq` dans le même registre. Les autres conditions qui lisent un registre sont saines : sauts juste après leur `bt`, `setne` juste à la jonction.
+
+**Vérifications sur PC** : la chaîne de traduction refaite (découpage, `patch_c.py`, `x87_regs.py`, `regs_locaux.py`) redonne le C d'avant à ces six lignes près. Avec la sauvegarde de la Vita, la formation s'ouvre depuis le vestiaire et avant le coup d'envoi, et le match oppose AZ à Auxerre, chaque club avec ses maillots et son écusson.
+
 ## Matériel d'essai
 
 Il faut une Vita avec HENkaku/Enso (homebrew) et VitaShell pour installer le `.vpk`, ainsi que les données du jeu copiées sur la carte. L'émulateur Vita3K peut servir pour les premières étapes, mais ses performances ne disent rien de celles de la vraie console.

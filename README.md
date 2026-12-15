@@ -31,6 +31,10 @@ This is an unofficial fan project. It is not affiliated with or endorsed by Kona
 - The Vita's buttons and sticks. The rear touch pad gives the L2 and R2 buttons, and the bottom corners of the
   touch screen give L3 and R3.
 - Putting the Vita to sleep in the middle of a match, and picking it up again.
+- The Vita's full 16:9 screen, at its own resolution (960×544). Matches show more of the pitch on both sides, with
+  nothing stretched; the score, radar and names keep their place and shape. Full-screen pictures (Konami logo, title
+  screen) stay undistorted in the middle, with their edges carried on to the sides. A `format_4_3.txt` file brings
+  back the original 4:3 picture.
 
 Matches run at about 60 fps most of the time (59.9 fps median over a full match), at the game's normal speed. In the
 busiest moments the display goes lower, and the game skips frames to keep the match at its normal pace. Short pauses,
@@ -134,6 +138,7 @@ A file with one of these names in `ux0:data/pes5/`, even empty, changes the foll
 | `son_coupe.txt` | mutes the sound |
 | `journal_immediat.txt` | writes each log line at once (to find a crash; slower) |
 | `rendu_direct.txt` | draws in the game's thread instead of a second core (for comparison; slower) |
+| `format_4_3.txt` | the original 4:3 picture, with black bars, instead of 16:9 |
 
 More diagnostic files are listed in [docs/installation.md](docs/installation.md).
 

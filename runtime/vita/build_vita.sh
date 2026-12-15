@@ -61,6 +61,8 @@ done
 for f in host_os_vita host_pad_vita host_vita_main host_emutls_vita host_audio_vita host_profile_vita; do
   $CC $CFLAGS $INC $RTFLAGS -c runtime/vita/$f.c -o $OBJ/rt_$f.o
 done
+# Divisions 64 bits plus rapides (voir host_div_vita.S et les --wrap de l'édition de liens).
+$CC -c runtime/vita/host_div_vita.S -o $OBJ/rt_host_div_vita.o
 
 ENTRY_C=$(grep -l '^void xbe_entry_point(void)$' $SPLIT/part_*.c)
 ENTRY=$(basename "$ENTRY_C" .c)
@@ -70,11 +72,29 @@ $CC $CFLAGS $GUESTFLAGS -w $INC -include work/pes5/gen/missing_decls.h -Dsub_004
 
 echo "Édition de liens..."
 OBJS=$(ls $OBJ/part_*.o | grep -v "${ENTRY}\.o\$")
-$CC -Wl,-q -o $OUT/pes5.elf $OBJ/rt_*.o $OBJ/entry_hooked.o $OBJS $OBJ/dispatch_table.o $OBJ/missing_stubs.o \
+rm -f $OBJ/marge_segments.o
+MARGE=""
+lier() {
+  $CC -Wl,-q -o $OUT/pes5.elf $OBJ/rt_*.o $MARGE $OBJ/entry_hooked.o $OBJS $OBJ/dispatch_table.o $OBJ/missing_stubs.o \
     -lvitaGL -lvitashark -lSceShaccCgExt -lmathneon -lSceShaccCg_stub -ltaihen_stub -lSceKernelDmacMgr_stub \
     -lSceGxm_stub -lSceDisplay_stub -lSceCommonDialog_stub -lSceAppMgr_stub -lSceAppUtil_stub -lSceCtrl_stub \
     -lSceLibKernel_stub -lSceSysmem_stub -lSceKernelThreadMgr_stub -lSceProcessmgr_stub \
-    -lSceIofilemgr_stub -lSceRtc_stub -lScePower_stub -lSceAudio_stub -lSceTouch_stub -lstdc++ -Wl,--whole-archive -lpthread -Wl,--no-whole-archive -lm -lc
+    -lSceIofilemgr_stub -lSceRtc_stub -lScePower_stub -lSceAudio_stub -lSceTouch_stub -lstdc++ -Wl,--whole-archive -lpthread -Wl,--no-whole-archive -lm -lc \
+    -Wl,--wrap=__aeabi_uldivmod -Wl,--wrap=__aeabi_ldivmod
+}
+lier
+# vita-elf-create range ses tables entre la fin du segment de code et le début du segment de
+# données, placé au bloc de 64 Ko suivant. Quand cet écart est trop petit (3 Ko ne suffisent
+# pas, 7 Ko oui), il s'arrête sans message (code 127). On pousse alors les données au bloc
+# suivant avec une marge dans .rodata, puis on refait l'édition de liens.
+ecart=$(arm-vita-eabi-readelf -lW $OUT/pes5.elf | awk '$1=="LOAD"{print $3, $6}' | { read t ts; read d ds; echo $(( d - (t + ts) )); })
+if [ "$ecart" -lt 16384 ]; then
+  echo "Écart de $ecart octets avant le segment de données : marge ajoutée, nouvelle édition de liens..."
+  printf '\t.section .rodata\n\t.global pes5_marge_segments\npes5_marge_segments:\n\t.space %d\n' $((ecart + 64)) > $OBJ/marge_segments.s
+  $CC -c $OBJ/marge_segments.s -o $OBJ/marge_segments.o
+  MARGE=$OBJ/marge_segments.o
+  lier
+fi
 arm-vita-eabi-size $OUT/pes5.elf
 
 echo "Paquet .vpk..."
