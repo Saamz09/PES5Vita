@@ -16,6 +16,9 @@
   now, both sides of the match were the same club and neither got the player's controller. The cause was a fault in
   the translation of the game's calendar code, present since v1.0, on the Vita and on PC. Five other jumps of the
   same shape are fixed with it.
+- The Vita package: the game is called ProEvoSoccer5 (it was "PES 5 - portage"), its bubble shows the icon of
+  `PES5.exe`, a screenshot of the title screen saved as `game/livearea_fond.png` becomes its LiveArea background, and
+  it carries the release's version, 01.10 (it said 01.00). Reinstalling the `.vpk` brings these.
 - Updating rebuilds the translated C once (about 15 minutes), because `tools/pe2xrecomp/patch_c.py` changed; on the
   Vita, the shaders are compiled again once, at the first launch.
 - `construire.sh` finds `PES5.exe` by itself when it is not in `game/`: next to the repository's folder, in the

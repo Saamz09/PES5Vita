@@ -110,7 +110,7 @@ Le résultat est dans `work/pes5/`, qui n'est jamais versionné.
 REBUILD_GUEST=1 bash runtime/vita/build_vita.sh
 ```
 
-Le résultat est `work/pes5/vita/pes5.vpk`, dont l'identifiant est `PESV00005`. Pour les reconstructions suivantes, quand seul le runtime change, `bash runtime/vita/build_vita.sh` suffit (une à deux minutes).
+Le résultat est `work/pes5/vita/pes5.vpk`, dont l'identifiant est `PESV00005` ; sa fiche sur la Vita porte la version de la release (01.10 pour la v1.1, `VERSION_VITA` dans `build_vita.sh`). Pour les reconstructions suivantes, quand seul le runtime change, `bash runtime/vita/build_vita.sh` suffit (une à deux minutes).
 
 ## 6. Installer sur la Vita
 
