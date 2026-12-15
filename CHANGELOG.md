@@ -1,6 +1,6 @@
 # Changelog
 
-## Next version
+## v1.1 (15 December 2026)
 
 - 16:9 on the Vita's whole screen, at 960×544. Matches show more of the pitch on both sides without stretching
   anything, and the game draws what it used to leave out at the edges. The score, radar, names and player markers keep
