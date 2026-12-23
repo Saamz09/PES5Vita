@@ -9,7 +9,7 @@
 
 #include <strings.h>
 
-char g_host_exe_path[260] = PORT_GAME_DIR "\\PES5.exe";
+char g_host_exe_path[260] = PORT_GAME_DIR "\\" JEU_EXE;
 char g_host_game_dir[260] = PORT_GAME_DIR;
 
 #define S(p) ((char *)G2H(p))      /* adresse du jeu non nulle -> chaîne de l'hôte */
@@ -972,6 +972,40 @@ static void w_QueryPerformanceFrequency(void) {
     STDCALL_RET(1, TRUE_);
 }
 static void w_GetTickCount(void) { STDCALL_RET(0, host_os_ticks_ms()); }
+/* L'heure de l'hôte est déjà l'heure locale (GetTimeZoneInformation annonce un décalage nul). */
+static void w_FileTimeToLocalFileTime(void) {
+    MEM32(ARG(1)) = MEM32(ARG(0)); MEM32(ARG(1) + 4) = MEM32(ARG(0) + 4);
+    STDCALL_RET(2, TRUE_);
+}
+/* Dates et heures du runtime C (strftime) : format court français, quel que soit celui demandé. */
+static void put_text(int nargs, uint32_t buf, uint32_t cap, const char *t) {
+    uint32_t n = (uint32_t)strlen(t) + 1;
+    if (cap) {
+        if (cap < n) { s_last_error = ERROR_INSUFFICIENT_BUFFER; STDCALL_RET(nargs, 0); return; }
+        memcpy(G2H(buf), t, n);
+    }
+    STDCALL_RET(nargs, n);
+}
+static void w_GetDateFormatA(void) {
+    char t[32] = "01/01/2000";
+    uint32_t p = ARG(2);
+    if (p) snprintf(t, sizeof t, "%02u/%02u/%04u", (unsigned)MEM16(p + 6), (unsigned)MEM16(p + 2), (unsigned)MEM16(p));
+    put_text(6, ARG(4), ARG(5), t);
+}
+static void w_GetTimeFormatA(void) {
+    char t[32] = "00:00:00";
+    uint32_t p = ARG(2);
+    if (p) snprintf(t, sizeof t, "%02u:%02u:%02u", (unsigned)MEM16(p + 8), (unsigned)MEM16(p + 10), (unsigned)MEM16(p + 12));
+    put_text(6, ARG(4), ARG(5), t);
+}
+/* Un seul lecteur : le jeu ne voit que son dossier virtuel. Deux zéros à la fin de la liste. */
+static void w_GetLogicalDriveStringsA(void) {
+    if (ARG(0) < 5) { STDCALL_RET(2, 5); return; }
+    memcpy(G2H(ARG(1)), "C:\\\0", 5);
+    STDCALL_RET(2, 4);
+}
+/* Manettes : par DirectInput (host_port_dinput8.c) ; aucune par l'ancienne interface. */
+static void w_joyGetPosEx(void) { STDCALL_RET(2, 167u /* JOYERR_UNPLUGGED */); }
 static void w_timeGetTime(void) { STDCALL_RET(0, host_os_ticks_ms()); }
 static void w_timeBeginPeriod(void) { STDCALL_RET(1, 0); }
 static void w_timeEndPeriod(void) { STDCALL_RET(1, 0); }
@@ -1007,11 +1041,18 @@ static void w_lstrcmpA(void) { STDCALL_RET(2, (uint32_t)strcmp(S(ARG(0)), S(ARG(
 
 /* ===================== kernel32 : modules et fin de programme ===================== */
 
-static void w_LoadLibraryA(void) { host_log("  LoadLibraryA(\"%s\") -> poignée factice", S(ARG(0))); STDCALL_RET(1, 0x7E000000u); }
+/* d3dx8 cherche « DebugSetMute » dans d3d8d.dll et d3d8.dll à chaque texture créée, donc aussi en
+ * plein match : réponse directe, sans parcourir les fonctions ni préparer une ligne de journal. */
+static void w_LoadLibraryA(void) {
+    if (!strncmp(S(ARG(0)), "d3d8", 4)) { STDCALL_RET(1, 0x7E000000u); return; }
+    host_log("  LoadLibraryA(\"%s\") -> poignée factice", S(ARG(0)));
+    STDCALL_RET(1, 0x7E000000u);
+}
 static void w_FreeLibrary(void) { STDCALL_RET(1, TRUE_); }
 static void w_GetProcAddress(void) {
     uint32_t name = ARG(1);
     if (name < 0x10000u) { host_log("  GetProcAddress(ordinal %u) -> 0", name); STDCALL_RET(2, 0); return; }
+    if (!strcmp(S(name), "DebugSetMute")) { STDCALL_RET(2, 0); return; }
     uint32_t synth = host_synth_for_name(S(name));
     host_log("  GetProcAddress(\"%s\") -> 0x%08X", S(name), synth);
     STDCALL_RET(2, synth);
@@ -1045,7 +1086,8 @@ const HostShim host_port_kernel32_shims[] = {
     E(GetACP), E(GetOEMCP), E(IsValidCodePage), E(GetCPInfo), E(MultiByteToWideChar), E(WideCharToMultiByte),
     E(GetStringTypeW), E(GetStringTypeA), E(LCMapStringW), E(LCMapStringA), E(CompareStringA), E(CompareStringW),
     E(GetLocaleInfoA), E(GetLocaleInfoW), E(GetUserDefaultLCID), E(GetSystemDefaultLCID), E(IsValidLocale),
-    E(GetTimeZoneInformation),
+    E(GetTimeZoneInformation), E(FileTimeToLocalFileTime), E(GetDateFormatA), E(GetTimeFormatA),
+    E(GetLogicalDriveStringsA), E(joyGetPosEx),
     E(HeapCreate), E(HeapDestroy), E(GetProcessHeap), E(HeapAlloc), E(HeapFree), E(HeapSize), E(HeapReAlloc),
     E(VirtualAlloc), E(VirtualFree), E(VirtualProtect), E(VirtualQuery), E(IsBadReadPtr), E(IsBadWritePtr),
     E(IsBadCodePtr),
@@ -1153,7 +1195,7 @@ void host_port_watchdog_start(void) {
 void host_port_kernel32_init(void) {
     s_misc_lock = host_lock_create();
     host_os_wake_init();
-    s_cmdline = host_strdup("\"PES5.exe\"");
+    s_cmdline = host_strdup("\"" JEU_EXE "\"");
     s_env_a = host_alloc(2, 1);
     s_env_w = host_alloc(4, 1);
 }

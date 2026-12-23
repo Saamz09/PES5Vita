@@ -16,7 +16,8 @@
 #include <psp2/io/dirent.h>
 #include <psp2/rtc.h>
 
-#define DATA_DIR "ux0:data/pes5"
+#include "jeu.h"
+#define DATA_DIR JEU_VITA_DATA
 
 /* ---- Verrous ---- */
 struct HostLock { SceKernelLwMutexWork work; };
@@ -326,7 +327,7 @@ void host_os_thread_info(uint32_t tid, char *out, size_t size, uint64_t *cpu_us)
 int host_os_has_focus(void) { return 1; }
 int host_os_key_down(uint32_t dik) { (void)dik; return 0; }
 
-const char *host_os_exe_file(void) { return DATA_DIR "/PES5.exe"; }
+const char *host_os_exe_file(void) { return DATA_DIR "/" JEU_EXE; }
 const char *host_os_game_dir(void) { return DATA_DIR; }
 const char *host_os_save_dir(void) {
     sceIoMkdir(DATA_DIR "/sauvegarde", 0777);

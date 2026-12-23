@@ -8,14 +8,16 @@
 #     C marqué par tools/pe2xrecomp/prof_marks.py (work/pes5/c/split_profil), objets dans
 #     work/pes5/obj_vita_profil, eboot dans work/pes5/vita_profil ; profil.txt sur la Vita
 #     (runtime/vita/host_profile_vita.c). La version normale n'est pas touchée.
+#   JEU=pes3 : construit work/pes3/vita/pes3.vpk (tools/pe2xrecomp/jeu.sh)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 source ./env.sh >/dev/null
-SPLIT=work/pes5/c/split
+source tools/pe2xrecomp/jeu.sh
+SPLIT=$W/c/split
 PROFDEF=""
 if [ "${PROFIL:-0}" = "1" ]; then
-  tools/venv/Scripts/python.exe -I tools/pe2xrecomp/prof_marks.py work/pes5/c/split work/pes5/c/split_profil
-  SPLIT=work/pes5/c/split_profil
+  tools/venv/Scripts/python.exe -I tools/pe2xrecomp/prof_marks.py $W/c/split $W/c/split_profil
+  SPLIT=$W/c/split_profil
   PROFDEF="-DPES5_PROFIL"
   REBUILD_GUEST=1
 fi
@@ -25,30 +27,29 @@ CC="arm-vita-eabi-gcc"
 # mémoire du jeu par des conversions de pointeurs.
 # r9 et r10 sont réservés dans tout le code (mémoire du jeu, registres x86 du thread) :
 # voir gen_recomp_cpu.py. Changer ces options impose REBUILD_GUEST=1.
-VINC=work/pes5/gen/vita_inc
-CFLAGS="-O2 -mtune=cortex-a9 -fwrapv -fno-strict-aliasing -include $VINC/recomp_cpu_reg.h $PROFDEF"
+VINC=$W/gen/vita_inc
+CFLAGS="-O2 -mtune=cortex-a9 -fwrapv -fno-strict-aliasing -include $VINC/recomp_cpu_reg.h $PROFDEF $JDEF"
 # Code traduit seulement : -fstrict-aliasing laisse GCC garder les registres x86 dans de
 # vrais registres (toute la mémoire du jeu passe par des accès volatile, voir gen_recomp_cpu.py).
 GUESTFLAGS="-fstrict-aliasing -include $VINC/guest_attrs.h"
 RTFLAGS="-Wall -Wno-unused-function -Wno-format"
 INC="-I $VINC -I runtime/common -I runtime/port -I runtime/vita -I tools/research/xboxrecomp/templates/runtime"
-OBJ=work/pes5/obj_vita${PROFDEF:+_profil}
-OUT=work/pes5/vita${PROFDEF:+_profil}
+OBJ=$W/obj_vita${PROFDEF:+_profil}
+OUT=$W/vita${PROFDEF:+_profil}
 mkdir -p $OBJ $OUT
 tools/venv/Scripts/python.exe -I runtime/vita/gen_recomp_cpu.py \
-  tools/research/xboxrecomp/templates/runtime/recomp_types.h $VINC
+  tools/research/xboxrecomp/templates/runtime/recomp_types.h $VINC $JEU
 
 if [ "${REBUILD_GUEST:-0}" = "1" ] || [ ! -f $OBJ/dispatch_table.o ]; then
   echo "Lots du jeu pour ARM (parallèle)..."
-  ls $SPLIT/part_*.c | xargs -P 12 -I{} sh -c \
-    'b=$(basename {} .c); '"$CC $CFLAGS $GUESTFLAGS"' -w '"$INC"' -include work/pes5/gen/missing_decls.h -c {} -o '"$OBJ"'/$b.o || echo "ÉCHEC $b"'
-  $CC $CFLAGS $GUESTFLAGS -c $INC work/pes5/gen/dispatch_table.c -o $OBJ/dispatch_table.o
-  $CC $CFLAGS $GUESTFLAGS -c $INC work/pes5/gen/missing_stubs.c -o $OBJ/missing_stubs.o
+  bash tools/pe2xrecomp/compile_lots.sh $SPLIT $OBJ $CC $CFLAGS $GUESTFLAGS -w $INC -include $W/gen/missing_decls.h
+  $CC $CFLAGS $GUESTFLAGS -c $INC $W/gen/dispatch_table.c -o $OBJ/dispatch_table.o
+  $CC $CFLAGS $GUESTFLAGS -c $INC $W/gen/missing_stubs.c -o $OBJ/missing_stubs.o
 fi
 
 echo "Runtime hôte (commun + couche portable + Vita)..."
 rm -f $OBJ/rt_*.o
-for f in host_runtime host_heap host_native host_dsound host_dmusic host_dmsynth; do
+for f in host_runtime host_heap host_native host_dsound host_dmusic host_dmsynth host_dmotifs; do
   $CC $CFLAGS $INC $RTFLAGS -c runtime/common/$f.c -o $OBJ/rt_$f.o
 done
 tools/venv/Scripts/python.exe -I tools/pe2xrecomp/gen_com_stubs.py \
@@ -67,7 +68,7 @@ $CC -c runtime/vita/host_div_vita.S -o $OBJ/rt_host_div_vita.o
 ENTRY_C=$(grep -l '^void xbe_entry_point(void)$' $SPLIT/part_*.c)
 ENTRY=$(basename "$ENTRY_C" .c)
 echo "Lot du point d'entrée ($ENTRY) avec le crochet WinMain..."
-$CC $CFLAGS $GUESTFLAGS -w $INC -include work/pes5/gen/missing_decls.h -Dsub_00401010=host_winmain_hook \
+$CC $CFLAGS $GUESTFLAGS -w $INC -include $W/gen/missing_decls.h -D$WINMAIN=host_winmain_hook \
     -c "$ENTRY_C" -o $OBJ/entry_hooked.o
 
 echo "Édition de liens..."
@@ -75,7 +76,7 @@ OBJS=$(ls $OBJ/part_*.o | grep -v "${ENTRY}\.o\$")
 rm -f $OBJ/marge_segments.o
 MARGE=""
 lier() {
-  $CC -Wl,-q -o $OUT/pes5.elf $OBJ/rt_*.o $MARGE $OBJ/entry_hooked.o $OBJS $OBJ/dispatch_table.o $OBJ/missing_stubs.o \
+  $CC -Wl,-q -o $OUT/$JEU.elf $OBJ/rt_*.o $MARGE $OBJ/entry_hooked.o $OBJS $OBJ/dispatch_table.o $OBJ/missing_stubs.o \
     -lvitaGL -lvitashark -lSceShaccCgExt -lmathneon -lSceShaccCg_stub -ltaihen_stub -lSceKernelDmacMgr_stub \
     -lSceGxm_stub -lSceDisplay_stub -lSceCommonDialog_stub -lSceAppMgr_stub -lSceAppUtil_stub -lSceCtrl_stub \
     -lSceLibKernel_stub -lSceSysmem_stub -lSceKernelThreadMgr_stub -lSceProcessmgr_stub \
@@ -87,7 +88,7 @@ lier
 # données, placé au bloc de 64 Ko suivant. Quand cet écart est trop petit (3 Ko ne suffisent
 # pas, 7 Ko oui), il s'arrête sans message (code 127). On pousse alors les données au bloc
 # suivant avec une marge dans .rodata, puis on refait l'édition de liens.
-ecart=$(arm-vita-eabi-readelf -lW $OUT/pes5.elf | awk '$1=="LOAD"{print $3, $6}' | { read t ts; read d ds; echo $(( d - (t + ts) )); })
+ecart=$(arm-vita-eabi-readelf -lW $OUT/$JEU.elf | awk '$1=="LOAD"{print $3, $6}' | { read t ts; read d ds; echo $(( d - (t + ts) )); })
 if [ "$ecart" -lt 16384 ]; then
   echo "Écart de $ecart octets avant le segment de données : marge ajoutée, nouvelle édition de liens..."
   printf '\t.section .rodata\n\t.global pes5_marge_segments\npes5_marge_segments:\n\t.space %d\n' $((ecart + 64)) > $OBJ/marge_segments.s
@@ -95,19 +96,18 @@ if [ "$ecart" -lt 16384 ]; then
   MARGE=$OBJ/marge_segments.o
   lier
 fi
-arm-vita-eabi-size $OUT/pes5.elf
+arm-vita-eabi-size $OUT/$JEU.elf
 
 echo "Paquet .vpk..."
-vita-elf-create $OUT/pes5.elf $OUT/pes5.velf > /dev/null
-vita-make-fself -c $OUT/pes5.velf $OUT/eboot.bin > /dev/null
-# Version affichée dans la fiche du jeu sur la Vita (format XX.YY) : suit les releases (v1.1 -> 01.10).
-VERSION_VITA=01.10
-vita-mksfoex -s TITLE_ID=PESV00005 -s APP_VER=$VERSION_VITA -d ATTRIBUTE2=12 "ProEvoSoccer5" $OUT/param.sfo
-tools/venv/Scripts/python.exe -I runtime/vita/make_livearea.py $OUT/sce_sys game/PES5.exe game/livearea_fond.png
+vita-elf-create $OUT/$JEU.elf $OUT/$JEU.velf > /dev/null
+vita-make-fself -c $OUT/$JEU.velf $OUT/eboot.bin > /dev/null
+# Titre, identifiant et version (format XX.YY, v1.1 -> 01.10) : tools/pe2xrecomp/jeu.sh.
+vita-mksfoex -s TITLE_ID=$ID_VITA -s APP_VER=$VERSION_VITA -d ATTRIBUTE2=12 "$TITRE_VITA" $OUT/param.sfo
+tools/venv/Scripts/python.exe -I runtime/vita/make_livearea.py $OUT/sce_sys $EXE $FOND
 vita-pack-vpk -s $OUT/param.sfo -b $OUT/eboot.bin \
   -a $OUT/sce_sys/icon0.png=sce_sys/icon0.png \
   -a $OUT/sce_sys/livearea/contents/bg.png=sce_sys/livearea/contents/bg.png \
   -a $OUT/sce_sys/livearea/contents/startup.png=sce_sys/livearea/contents/startup.png \
   -a $OUT/sce_sys/livearea/contents/template.xml=sce_sys/livearea/contents/template.xml \
-  $OUT/pes5.vpk > /dev/null
-ls -la $OUT/eboot.bin $OUT/pes5.vpk
+  $OUT/$JEU.vpk > /dev/null
+ls -la $OUT/eboot.bin $OUT/$JEU.vpk

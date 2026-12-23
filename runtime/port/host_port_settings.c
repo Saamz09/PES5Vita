@@ -21,7 +21,7 @@ void host_port_settings_prepare(void) {
     const char *e = getenv("PES5_PAD_PORTS");
     if (e && strcmp(e, "0") == 0) return;
     char path[600];
-    host_port_map_path(PORT_DOCS_DIR "\\KONAMI\\Pro Evolution Soccer 5\\settings.dat", path, sizeof path);
+    host_port_map_path(SETTINGS_FICHIER, path, sizeof path);
 
     uint8_t d[SETTINGS_SIZE];
     const char *from = "fichier existant";

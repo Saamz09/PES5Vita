@@ -5,6 +5,8 @@
  *   Performance8::InitAudio -> crée le DirectSound du jeu (notre DirectSound émulé),
  *   Performance8::GetDefaultAudioPath -> AudioPath::GetObjectInPath(primaire, IDirectSound3DListener)
  *   -> Listener::GetAllParameters.
+ * PES3 y joue aussi ses chants et ses ambiances : segments, styles et motifs sont dans
+ * host_dmotifs.c.
  * Toutes les autres méthodes viennent de gen_com_stubs.c (générées depuis dmusici.h /
  * dsound.h) : elles dépilent leurs arguments, se signalent dans le journal et renvoient
  * E_NOTIMPL. Les interfaces 3D (écouteur, tampon 3D) acceptent tout sans effet.
@@ -141,16 +143,24 @@ static void ap_GetObjectInPath(void) {
     STDCALL_RET(8, 0x88781183u);                            /* DMUS_E_NOT_FOUND */
 }
 
+void host_dmotifs_chemin(uint32_t objet, uint32_t type);            /* host_dmotifs.c */
+void host_ap_AddRef(void);
+void host_ap_Release(void);
+void host_ap_SetVolume(void);
+
 static HostShim *s_audiopath_tbl;
-static uint32_t audiopath_object(void) {
+static uint32_t audiopath_object(uint32_t type) {
     if (!s_audiopath_tbl) {
         static const HostShim over[] = {
             {"QueryInterface", any_QueryInterface}, {"GetObjectInPath", ap_GetObjectInPath},
-            {"Activate", ok_1}, {"SetVolume", ok_2},
+            {"AddRef", host_ap_AddRef}, {"Release", host_ap_Release},
+            {"Activate", ok_1}, {"SetVolume", host_ap_SetVolume},
         };
-        s_audiopath_tbl = make_table(gen_stubs_IDirectMusicAudioPath, gen_stubs_IDirectMusicAudioPath_count, over, 4);
+        s_audiopath_tbl = make_table(gen_stubs_IDirectMusicAudioPath, gen_stubs_IDirectMusicAudioPath_count, over, 6);
     }
-    return host_com_object("IDirectMusicAudioPath", s_audiopath_tbl, gen_stubs_IDirectMusicAudioPath_count, 0);
+    uint32_t o = host_com_object("IDirectMusicAudioPath", s_audiopath_tbl, gen_stubs_IDirectMusicAudioPath_count, 12);
+    host_dmotifs_chemin(o, type);
+    return o;
 }
 
 /* ===================== Performance et chargeur ===================== */
@@ -164,7 +174,12 @@ static void pf_InitAudio(void) {
     host_log("  DirectMusic InitAudio(chemin %u, %u canaux, drapeaux 0x%X) -> DirectSound émulé", ARG(4), ARG(5), ARG(6));
     STDCALL_RET(8, S_OK_);
 }
-static void pf_GetDefaultAudioPath(void) { MEM32(ARG(1)) = audiopath_object(); STDCALL_RET(2, S_OK_); }
+static void pf_GetDefaultAudioPath(void) { MEM32(ARG(1)) = audiopath_object(0); STDCALL_RET(2, S_OK_); }
+static void pf_CreateStandardAudioPath(void) {
+    /* (this, dwType, dwPChannelCount, fActivate, ppNewPath) */
+    MEM32(ARG(4)) = audiopath_object(ARG(1));
+    STDCALL_RET(5, S_OK_);
+}
 
 static HostShim *s_perf_tbl, *s_loader_tbl;
 
@@ -174,6 +189,15 @@ void host_pf_AllocPMsg(void);
 void host_pf_FreePMsg(void);
 void host_pf_SendPMsg(void);
 uint32_t host_dmusic_graph_object(void);
+/* Segments et motifs (host_dmotifs.c) */
+void host_pf_PlaySegmentEx(void);
+void host_pf_StopEx(void);
+void host_pf_Stop(void);
+void host_pf_IsPlaying(void);
+void host_ld_SetObject(void);
+void host_ld_GetObject(void);
+void host_ld_CollectGarbage(void);
+void host_ld_ReleaseObjectByUnknown(void);
 
 static void pf_QueryInterface(void) {
     if (MEM32(ARG(1)) == 0x2BEFC277u) { MEM32(ARG(2)) = host_dmusic_graph_object(); STDCALL_RET(3, S_OK_); return; }
@@ -185,19 +209,24 @@ uint32_t host_dmusic_performance(void) {
     if (!s_perf_tbl) {
         static const HostShim over[] = {
             {"QueryInterface", pf_QueryInterface}, {"InitAudio", pf_InitAudio},
-            {"GetDefaultAudioPath", pf_GetDefaultAudioPath}, {"CloseDown", ok_0}, {"Stop", ok_4},
+            {"GetDefaultAudioPath", pf_GetDefaultAudioPath}, {"CloseDown", ok_0}, {"Stop", host_pf_Stop},
             {"PChannelInfo", host_pf_PChannelInfo}, {"AllocPMsg", host_pf_AllocPMsg},
             {"FreePMsg", host_pf_FreePMsg}, {"SendPMsg", host_pf_SendPMsg},
+            {"CreateStandardAudioPath", pf_CreateStandardAudioPath}, {"PlaySegmentEx", host_pf_PlaySegmentEx},
+            {"StopEx", host_pf_StopEx}, {"IsPlaying", host_pf_IsPlaying},
         };
-        s_perf_tbl = make_table(gen_stubs_IDirectMusicPerformance8, gen_stubs_IDirectMusicPerformance8_count, over, 9);
+        s_perf_tbl = make_table(gen_stubs_IDirectMusicPerformance8, gen_stubs_IDirectMusicPerformance8_count, over, 13);
     }
     return host_com_object("IDirectMusicPerformance8", s_perf_tbl, gen_stubs_IDirectMusicPerformance8_count, 0);
 }
 
 uint32_t host_dmusic_loader(void) {
     if (!s_loader_tbl) {
-        static const HostShim over[] = { {"QueryInterface", any_QueryInterface} };
-        s_loader_tbl = make_table(gen_stubs_IDirectMusicLoader8, gen_stubs_IDirectMusicLoader8_count, over, 1);
+        static const HostShim over[] = {
+            {"QueryInterface", any_QueryInterface}, {"SetObject", host_ld_SetObject}, {"GetObject", host_ld_GetObject},
+            {"CollectGarbage", host_ld_CollectGarbage}, {"ReleaseObjectByUnknown", host_ld_ReleaseObjectByUnknown},
+        };
+        s_loader_tbl = make_table(gen_stubs_IDirectMusicLoader8, gen_stubs_IDirectMusicLoader8_count, over, 5);
     }
     return host_com_object("IDirectMusicLoader8", s_loader_tbl, gen_stubs_IDirectMusicLoader8_count, 0);
 }

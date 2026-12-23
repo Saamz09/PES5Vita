@@ -48,6 +48,16 @@ les matchs, quand le jeu convertit ses textures.
 - Le jeu en ligne est désactivé.
 - Les brefs arrêts aux changements de scène, décrits plus haut.
 
+## Pro Evolution Soccer 3 (expérimental)
+
+Les mêmes outils et le même runtime construisent aussi **Pro Evolution Soccer 3** (PC, 2003), qui partage son moteur
+avec PES 5. Sur la Vita, en 16/9 et en français, des matchs complets tournent à la vitesse normale du jeu, à 57 images
+par seconde en médiane ; à certains changements de scène, l'image s'arrête environ 0,4 s. `construire.sh` ne le
+construit pas encore : les commandes, et ce qui a été essayé, sont dans [docs/pes3.md](docs/pes3.md).
+
+Il a été fait et essayé avec un seul `PES3.exe`. Une autre édition ou un autre correctif du jeu ne marchera sans doute
+pas tel quel.
+
 ## Ce qu'il faut
 
 **Le jeu**
@@ -171,6 +181,7 @@ Le même code traduit tourne aussi sur PC, ce qui aide à vérifier la traductio
 - [docs/portage-vita.md](docs/portage-vita.md) : le portage Vita, étape par étape, avec ses mesures ;
 - [docs/adaptation-xboxrecomp.md](docs/adaptation-xboxrecomp.md) : l'adaptation de xboxrecomp à un exe Windows ;
 - [docs/runtime-pc.md](docs/runtime-pc.md) : le runtime PC ;
+- [docs/pes3.md](docs/pes3.md) : PES 3, le deuxième jeu ;
 - [docs/environnement.md](docs/environnement.md) : l'environnement de développement.
 
 Les changements de chaque version : [CHANGELOG.md](CHANGELOG.md) (en anglais).
@@ -187,5 +198,5 @@ Les changements de chaque version : [CHANGELOG.md](CHANGELOG.md) (en anglais).
   sont indiquées dans [docs/environnement.md](docs/environnement.md#logiciels-tiers).
 
 Le code de ce dépôt est sous [licence MIT](LICENSE). Elle ne couvre ni le jeu ni ce qui en est tiré : Pro Evolution
-Soccer 5 est © Konami, et ses fichiers, son code et le paquet Vita construit à partir d'eux ne font pas partie de ce
-projet.
+Soccer 3 et 5 sont © Konami, et leurs fichiers, leur code et les paquets Vita construits à partir d'eux ne font pas
+partie de ce projet.

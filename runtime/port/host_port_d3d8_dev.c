@@ -101,6 +101,7 @@ typedef struct {
     GLuint buf;                        /* RK_VB / RK_IB : copie pour le processeur graphique */
     int dirty;                         /* RK_VB / RK_IB : contenu changé depuis la dernière liaison */
     uint32_t s_min, s_mag, s_au, s_av; /* RK_TEX : échantillonnage appliqué (cache) */
+    int mini_brute;                    /* RK_TEX : miniature pas encore floutée */
 } Res;
 
 #define MAX_RES 4096
@@ -223,8 +224,21 @@ uint32_t host_frame_count(void) { return D.frames; }
 static float s_wide;
 extern volatile double g_pes5_largeur;      /* host_runtime.c */
 extern volatile uint32_t g_pes5_decoupe;    /* host_runtime.c, voir convert */
+#if defined(JEU_PES5)
 #define PES5_SCENE_DEPTH 0xE95468u
 #define PES5_PARTIE 0xB0E1D8u               /* jeu lancé : 1 dès la deuxième image (aussi lu par la boucle du jeu) */
+#define JEU_TRANCHES MEM32(0xE953CC)        /* tranches de 1/60 s comptées pour la dernière image */
+#define JEU_TRANCHES_TOTAL MEM32(0xE953C8)  /* leur cumul */
+#define JEU_TRANCHES_MODE  MEM32(0xE953C0)  /* 0 = automatique, n = n tranches par image, « strict » */
+#define JEU_PARTIE   MEM32(PES5_PARTIE)
+#define CAMERA_A_REFAIRE 0xE97FD0u          /* matrices de la caméra à refaire (sub_0042DCA0) */
+#else                                       /* PES3 dessine la scène droit sur le tampon arrière */
+#define JEU_TRANCHES MEM32(0xCC7E6C)        /* mêmes variables que PES5 (sub_00428AE0) */
+#define JEU_TRANCHES_TOTAL MEM32(0xCC7E68)
+#define JEU_TRANCHES_MODE  MEM32(0xCC7E60)
+#define JEU_PARTIE   (MEM8(0xACC7F0) == 1)  /* état de la boucle principale (sub_00402150) : 1 = jeu lancé */
+#define CAMERA_A_REFAIRE 0xCC7C92u          /* matrices de la caméra à refaire (sub_004259C0) */
+#endif
 
 static const float IDENT[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 
@@ -321,7 +335,7 @@ static uint32_t s_render_tid, s_front_tid;
 static HostEvent *s_ev_work, *s_ev_front;
 
 /* Statistiques du fil de rendu (cumuls, en unités de host_os_perf_counter). */
-enum { ST_DRAW, ST_CLEAR, ST_TEX, ST_PRESENT, ST_SWAP, ST_IDLE, ST_VS_DRAWS, ST_UPLOAD, ST_N };
+enum { ST_DRAW, ST_CLEAR, ST_TEX, ST_PRESENT, ST_SWAP, ST_IDLE, ST_VS_DRAWS, ST_UPLOAD, ST_TEX_N, ST_TEX_KO, ST_TEX_CONV, ST_N };
 static uint64_t s_st[ST_N];
 static void st_add(int k, uint64_t v) { __atomic_fetch_add(&s_st[k], v, __ATOMIC_RELAXED); }
 static uint64_t s_front_rec, s_front_wait;     /* jeu : enregistrement des dessins, attentes du rendu */
@@ -477,6 +491,59 @@ static void put_state(uint32_t op, uint32_t nargs, const uint32_t *args, const v
     cmd_end(0);
 }
 
+/* ---- Blocs d'états (BeginStateBlock … EndStateBlock, ApplyStateBlock) ----
+ * Entre Begin et End, les réglages sont rangés dans un bloc sans toucher à l'état en cours ;
+ * Apply les rejoue dans l'ordre. PES3 règle ainsi tous ses modes de dessin ; PES5 n'en utilise
+ * pas. Comme dans Direct3D 8, un bloc garde une référence sur ses textures et ses tampons. */
+#define MAX_BLOCS 1024
+typedef struct { uint32_t op, nargs, pbytes; } BlocHdr;      /* suivi des arguments, puis des données */
+typedef struct { uint8_t *data; uint32_t n, cap; int pris; } Bloc;
+static Bloc s_blocs[MAX_BLOCS + 1];                          /* poignée = n° de case, à partir de 1 */
+static int s_enreg;                                          /* bloc en cours d'enregistrement, 0 = aucun */
+
+static void ref_bloc(uint32_t op, const uint32_t *a, int d);
+
+/* Réglage identique à celui déjà en place ? */
+static inline int deja(uint32_t op, const uint32_t *a, const void *pay, uint32_t pbytes) {
+    switch (op) {
+    case C_RS: return D.rs[a[0]] == a[1];
+    case C_TSS: return D.tss[a[0]][a[1]] == a[2];
+    case C_TEX: return (uint32_t)D.tex[a[0]] == a[1];
+    case C_XFORM: return !memcmp(xform_slot(&D, a[0]), pay, 64);
+    case C_VSC: return !memcmp(D.vsc + 4 * a[0], pay, pbytes);
+    case C_STREAM: return (uint32_t)D.svb[a[0]] == a[1] && D.sstride[a[0]] == a[2];
+    case C_INDICES: return (uint32_t)D.ib == a[0] && D.base_vertex == a[1];
+    case C_PS: return D.ps == a[0];
+    default: return 0;
+    }
+}
+
+/* Réglage demandé par le jeu : rangé dans le bloc en cours, ou appliqué s'il change quelque chose.
+ * Les réglages déjà en place ne sont pas renvoyés au fil de rendu : D reflète tout ce qui a été
+ * inscrit (apply), et le jeu renvoie souvent les mêmes valeurs à chaque modèle (brouillard,
+ * lumières, matrices). Au profil d'un match de PES5, ces appels prenaient près de 7 % du fil du jeu. */
+static inline void change_state(uint32_t op, uint32_t nargs, const uint32_t *a, const void *pay, uint32_t pbytes) {
+    if (s_enreg) {
+        Bloc *b = &s_blocs[s_enreg];
+        uint32_t t = (uint32_t)sizeof(BlocHdr) + 4 * nargs + pbytes;
+        if (b->n + t > b->cap) { b->cap = (b->n + t) * 2; b->data = realloc(b->data, b->cap); }
+        BlocHdr h = { op, nargs, pbytes };
+        memcpy(b->data + b->n, &h, sizeof h);
+        memcpy(b->data + b->n + sizeof h, a, 4 * nargs);
+        if (pbytes) memcpy(b->data + b->n + sizeof h + 4 * nargs, pay, pbytes);
+        b->n += t;
+        ref_bloc(op, a, 1);
+    } else if (!deja(op, a, pay, pbytes)) put_state(op, nargs, a, pay, pbytes);
+}
+
+/* Réglage suivant d'un bloc (NULL à la fin) : toutes les tailles sont des multiples de 4. */
+static const BlocHdr *suivant(const Bloc *b, uint32_t *pos) {
+    if (*pos >= b->n) return NULL;
+    const BlocHdr *h = (const BlocHdr *)(b->data + *pos);
+    *pos += (uint32_t)sizeof *h + 4 * h->nargs + h->pbytes;
+    return h;
+}
+
 /* =====================================================================================
  * Fil de rendu : tout ce qui suit jusqu'à « Méthodes » n'est appelé que par lui.
  * ===================================================================================== */
@@ -490,10 +557,15 @@ static uint8_t *scratch(size_t n) {
 
 /* Pixels Direct3D -> RGBA 8 bits (ordre des octets d'OpenGL). */
 static void to_rgba(uint32_t fmt, const uint8_t *s, uint8_t *d, uint32_t n) {
+    if (fmt == F_A8R8G8B8) {                    /* le plus courant : un mot à la fois */
+        const uint32_t *restrict a = (const uint32_t *)s;
+        uint32_t *restrict b = (uint32_t *)d;
+        for (uint32_t i = 0; i < n; i++) b[i] = (a[i] & 0xFF00FF00u) | (a[i] >> 16 & 0xFFu) | (a[i] & 0xFFu) << 16;
+        return;
+    }
     for (uint32_t i = 0; i < n; i++, d += 4) {
         uint32_t v;
         switch (fmt) {
-        case F_A8R8G8B8: d[0] = s[4 * i + 2]; d[1] = s[4 * i + 1]; d[2] = s[4 * i]; d[3] = s[4 * i + 3]; break;
         case F_X8R8G8B8: d[0] = s[4 * i + 2]; d[1] = s[4 * i + 1]; d[2] = s[4 * i]; d[3] = 255; break;
         case F_A1R5G5B5: case F_X1R5G5B5:
             v = (uint32_t)s[2 * i] | (uint32_t)s[2 * i + 1] << 8;
@@ -514,8 +586,8 @@ static void to_rgba(uint32_t fmt, const uint8_t *s, uint8_t *d, uint32_t n) {
 }
 
 /* Miniature floue d'une grande image (un seul niveau, au moins 256 x 256, pixels 8 bits par
- * canal) : 64 pixels de large, moyenne de chaque bloc puis quatre flous 3 x 3. Sert aux côtés
- * des images fixes plein écran en 16/9 (bandes_image) ; ne coûte qu'au chargement. */
+ * canal) : 64 pixels de large, moyenne de chaque bloc. Sert aux côtés des images fixes plein écran
+ * en 16/9 (bandes_image), qui la floute au premier besoin (flouter_mini). */
 static void faire_mini(Res *t, const uint8_t *rgba, uint32_t w, uint32_t h) {
     free(t->mini); t->mini = NULL;
     if (t->flou) { glDeleteTextures(1, &t->flou); t->flou = 0; }
@@ -523,13 +595,30 @@ static void faire_mini(Res *t, const uint8_t *rgba, uint32_t w, uint32_t h) {
     uint32_t mw = 64, mh = h * 64u / w, bw = w / mw, bh;
     if (mh < 4) mh = 4;
     bh = h / mh;
-    uint32_t *acc = calloc((size_t)mw * mh * 4, sizeof *acc);
-    uint8_t *m = malloc((size_t)mw * mh * 4), *b = malloc((size_t)mw * mh * 4);
-    if (!acc || !m || !b) { free(acc); free(m); free(b); return; }
-    for (uint32_t y = 0; y < mh * bh; y++)
-        for (uint32_t x = 0; x < mw * bw; x++)
-            for (int c = 0; c < 4; c++) acc[((y / bh) * mw + x / bw) * 4 + (uint32_t)c] += rgba[((size_t)y * w + x) * 4 + (uint32_t)c];
-    for (uint32_t i = 0; i < mw * mh * 4; i++) m[i] = (uint8_t)(acc[i] / (bw * bh));
+    uint32_t n = bw * bh;
+    uint8_t *m = n <= 256 ? malloc((size_t)mw * mh * 4) : NULL;     /* au-delà, les sommes débordent */
+    if (!m) return;
+    /* Deux canaux à la fois, et aucune division par pixel : le Cortex-A9 n'en a pas de matérielle. */
+    for (uint32_t y = 0; y < mh; y++)
+        for (uint32_t x = 0; x < mw; x++) {
+            uint32_t rb = 0, va = 0;
+            for (uint32_t j = 0; j < bh; j++) {
+                const uint32_t *l = (const uint32_t *)rgba + (size_t)(y * bh + j) * w + x * bw;
+                for (uint32_t i = 0; i < bw; i++) { rb += l[i] & 0x00FF00FFu; va += l[i] >> 8 & 0x00FF00FFu; }
+            }
+            uint8_t *d = m + (y * mw + x) * 4;
+            d[0] = (uint8_t)((rb & 0xFFFFu) / n); d[2] = (uint8_t)((rb >> 16) / n);
+            d[1] = (uint8_t)((va & 0xFFFFu) / n); d[3] = (uint8_t)((va >> 16) / n);
+        }
+    t->mini = m; t->mw = mw; t->mh = mh; t->mini_brute = 1;
+}
+
+/* Quatre flous 3 x 3. */
+static void flouter_mini(Res *t) {
+    uint32_t mw = t->mw, mh = t->mh;
+    uint8_t *m = t->mini, *b = malloc((size_t)mw * mh * 4);
+    t->mini_brute = 0;
+    if (!b) return;
     for (int passe = 0; passe < 4; passe++) {
         for (uint32_t y = 0; y < mh; y++)
             for (uint32_t x = 0; x < mw; x++)
@@ -545,12 +634,39 @@ static void faire_mini(Res *t, const uint8_t *rgba, uint32_t w, uint32_t h) {
                 }
         memcpy(m, b, (size_t)mw * mh * 4);
     }
-    free(acc); free(b);
-    t->mini = m; t->mw = mw; t->mh = mh;
+    free(b);
+}
+
+/* ---- Mesures de la puce graphique (fichier « mesure_gpu.txt » dans le dossier de données de la Vita,
+ * ou PES5_MESURE_GPU=1 sur PC, pour vérifier que la mesure n'abîme pas l'image) ----
+ * Une image sur 20 est dessinée avec l'un des réglages ci-dessous, puce au repos au départ, puis on
+ * attend la fin de ses dessins : les réglages sont ainsi comparés sur les mêmes scènes. Coûte de
+ * petits à-coups, d'où le fichier. */
+enum { E_ACTUEL, E_REJET, E_SOMMETS, E_N };
+static const char *const E_NOM[E_N + 1] = {"actuel", "avec rejet alpha", "sommets seuls", "copie à l'écran"};
+static int s_essai;                             /* réglage de l'image en cours */
+static struct { uint64_t t; uint32_t n; } s_puce[E_N + 1];
+static int s_zone_mesure;                       /* E_SOMMETS : découpe déjà en place */
+static int mesure_gpu(void) {
+#if defined(__vita__)
+    static int oui = -1;
+    if (oui < 0) {
+        char path[512];
+        host_os_data_path("mesure_gpu.txt", path, sizeof path);
+        oui = host_os_stat(path, NULL, NULL) == 0;
+    }
+    return oui;
+#else
+    static int oui = -1;
+    if (oui < 0) oui = getenv("PES5_MESURE_GPU") != NULL;
+    return oui;
+#endif
 }
 
 static void upload_level(Res *t, uint32_t l, const uint8_t *src) {
     uint32_t w = dim(t->w, l), h = dim(t->h, l);
+    st_add(ST_TEX_N, 1);
+    st_add(ST_TEX_KO, (uint64_t)level_pitch(t, l) * level_rows(t, l));
     glBindTexture(GL_TEXTURE_2D, t->gl);
     int dxt = fmt_dxt(t->fmt);
     if (dxt) {
@@ -561,9 +677,11 @@ static void upload_level(Res *t, uint32_t l, const uint8_t *src) {
     } else if (t->fmt == F_R5G6B5) {
         glTexImage2D(GL_TEXTURE_2D, (GLint)l, GL_RGB, (GLsizei)w, (GLsizei)h, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, src);
     } else {
+        uint64_t t0 = host_os_perf_counter();
         uint8_t *rgba = scratch((size_t)w * h * 4);
         to_rgba(t->fmt, src, rgba, w * h);
         if (l == 0 && s_wide != 0.0f) faire_mini(t, rgba, w, h);
+        st_add(ST_TEX_CONV, host_os_perf_counter() - t0);
         glBindTexture(GL_TEXTURE_2D, t->gl);
         glTexImage2D(GL_TEXTURE_2D, (GLint)l, GL_RGBA, (GLsizei)w, (GLsizei)h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
     }
@@ -748,6 +866,12 @@ static void apply_sampler(int s, Res *t) {
     if (t->s_av != av) { glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (GLint)av); t->s_av = av; }
 }
 
+/* Lie une texture à l'unité active, avec ses réglages. */
+static void lier_texture(int s, Res *t) {
+    glBindTexture(GL_TEXTURE_2D, t->gl);
+    apply_sampler(s, t);
+}
+
 static int s_in_program;
 
 /* Dernier état envoyé à OpenGL : un match fait des centaines de dessins par image, presque
@@ -817,7 +941,7 @@ static int apply_states(void) {
         if (active == s && R.tss[s][1] != 1) {
             Res *t = R.tex[s] ? &s_res[R.tex[s]] : NULL;
             glEnable(GL_TEXTURE_2D);
-            if (t && t->kind == RK_TEX) { glBindTexture(GL_TEXTURE_2D, t->gl); apply_sampler(s, t); }
+            if (t && t->kind == RK_TEX) lier_texture(s, t);
             else glBindTexture(GL_TEXTURE_2D, s_white);
             s_stage_has_tex = t && t->kind == RK_TEX;
             glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_COMBINE);
@@ -1082,6 +1206,7 @@ static void bandes_image(const FvfLayout *L, GLenum mode, uint32_t n, const uint
                 if (v > v1) v1 = v;
             }
         int flou = nt && t->mini && !colonne_unie(t, ub, v0, v1);
+        if (flou && t->mini_brute) flouter_mini(t);
         if (flou && !t->flou) {
             glGenTextures(1, &t->flou);
             glActiveTexture(GL_TEXTURE0);
@@ -1137,7 +1262,7 @@ static void ex_draw_fvf(const uint32_t *a, const uint8_t *pay) {
         glScissor(x, 0, (GLsizei)arrondi(k * pw), (GLsizei)s_rt_ph);
     }
     submit(&L, mode, nverts, idx, nidx);
-    if (s_coupe) glDisable(GL_SCISSOR_TEST);
+    if (s_coupe) { glDisable(GL_SCISSOR_TEST); s_zone_mesure = 0; }
     if (s_image) bandes_image(&L, mode, nverts, idx, nidx);
 }
 
@@ -1171,7 +1296,7 @@ static void capture(uint32_t frame) {
 
 /* ===================== Présentation ===================== */
 
-static void present_to_screen(void) {
+static void present_to_screen(int mesuree) {
     leave_programmable();
     gc_reset();
     s_vp_valid = 0;
@@ -1208,6 +1333,13 @@ static void present_to_screen(void) {
     glTexCoordPointer(2, GL_FLOAT, 0, tc);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     uint64_t t0 = host_os_perf_counter();
+    if (mesuree) {
+        glFinish();
+        uint64_t t1 = host_os_perf_counter();
+        __atomic_fetch_add(&s_puce[E_N].t, t1 - t0, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&s_puce[E_N].n, 1, __ATOMIC_RELAXED);
+        t0 = t1;
+    }
     host_os_gfx_swap();
     st_add(ST_SWAP, host_os_perf_counter() - t0);
     R.rt_dirty = 1;
@@ -1215,7 +1347,20 @@ static void present_to_screen(void) {
 
 static void ex_present(uint32_t frame, uint32_t shot) {
     if (shot) capture(frame);
-    present_to_screen();
+    if (mesure_gpu() && frame % 20 == 0) {
+        uint64_t t0 = host_os_perf_counter();
+        glFinish();
+        __atomic_fetch_add(&s_puce[s_essai].t, host_os_perf_counter() - t0, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&s_puce[s_essai].n, 1, __ATOMIC_RELAXED);
+    }
+    s_essai = E_ACTUEL;
+    present_to_screen(mesure_gpu() && frame % 20 == 0);
+    if (mesure_gpu() && frame % 20 == 19) {     /* réglage de l'image suivante */
+        glFinish();
+        s_essai = (int)((frame + 1) / 20 % E_N);
+        s_zone_mesure = 0;
+        gc_reset();
+    }
     R.frames = frame;
     STORE(s_done_frames, frame);
 }
@@ -1227,6 +1372,10 @@ static void scissor_zone(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
     s_etire = 0;
     Zone z = zone_of(x, y, w, h);
     if (s_wide != 0.0f && R.ecran && x == 0 && w == s_rt_w) { z.x = 0; z.w = (GLsizei)s_rt_pw; }
+    if (s_essai == E_SOMMETS && R.ecran) { z.x = z.y = 0; z.w = z.h = 8; }
+    /* Sur la Vita, vitaGL applique une découpe en dessinant sur tout l'écran : rien à découper, rien à faire. */
+    if (z.x <= 0 && z.y <= 0 && z.x + z.w >= (GLsizei)s_rt_pw && z.y + z.h >= (GLsizei)s_rt_ph) { glDisable(GL_SCISSOR_TEST); return; }
+    glEnable(GL_SCISSOR_TEST);
     glScissor(z.x, z.y, z.w, z.h);
 }
 
@@ -1245,7 +1394,7 @@ static void ex_clear(const uint32_t *a, const uint8_t *rects) {
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDepthMask(GL_TRUE);
     glStencilMask(0xFFFFFFFFu);
-    glEnable(GL_SCISSOR_TEST);
+    s_zone_mesure = 0;
     if (count) {
         for (uint32_t i = 0; i < count; i++) {
             int32_t r[4];
@@ -1317,8 +1466,20 @@ static int fs_lookup(const HfsKey *k) {
     for (int i = 0; i < s_nfs; i++) if (!memcmp(&s_fs[i].key, k, sizeof *k)) return i;
     if (s_nfs == MAX_FS) { once("trop de programmes de pixels"); return -1; }
     static char src[8192];
-    hfs_generate(k, src, sizeof src);
-    GLuint obj = compile_shader(1, src, "programme de pixels");
+    /* Vita : calculs en 16 bits ; si le compilateur les refuse, retour à une forme plus simple
+     * puis au 32 bits, pour tous les programmes suivants (voir hfs_generate). */
+#if defined(__vita__)
+    static int precision;
+#else
+    static int precision = 2;
+#endif
+    GLuint obj;
+    for (;; precision++) {
+        hfs_generate(k, precision, src, sizeof src);
+        obj = compile_shader(1, src, "programme de pixels");
+        if (obj || precision == 2) break;
+        host_log("  programmes de pixels : précision %d refusée, essai de la suivante", precision);
+    }
     if (!obj) return -1;
     s_fs[s_nfs].key = *k;
     s_fs[s_nfs].obj = obj;
@@ -1422,6 +1583,25 @@ static int vs_skipped(void) {
     return 0;
 }
 
+/* Le test alpha oblige la puce de la Vita à attendre chaque pixel avant de décider de sa profondeur.
+ * Quand il n'écarte que des pixels d'alpha nul, mélangés par leur alpha (donc invisibles de toute
+ * façon), on s'en passe. Reste ce que ces pixels écriraient ailleurs :
+ * - la profondeur : rien si elle n'est pas écrite. L'herbe (texture à 4 niveaux) et l'éclairage du
+ *   terrain (alpha multiplié par le facteur de texture), dessinés avec le test « toujours », réécrivent
+ *   celle du sol : 83 % des pixels écartés dans PES3, aucun écart sur 58 images. Les petits motifs
+ *   posés au sol, eux, passeraient devant d'autres objets : ils gardent leur test ;
+ * - le stencil : les ombres y mettent 1 pour ne pas se superposer, et tous les autres dessins de PES3
+ *   le remettent à 0. Les couches de la pelouse passent avant les ombres : il est déjà à 0.
+ * PES5_BILAN compte les pixels où ce serait faux. */
+static int rejet_inutile(const uint32_t *rs) {
+    uint32_t sb = rs[19], db = rs[20];
+    int sol = rs[23] == 8 && (R.tss[0][6] == 3 || (R.tex[0] && s_res[R.tex[0]].levels == 4));
+    if (sb == 12) { sb = 5; db = 6; }
+    int stencil = !rs[52] || (rs[56] == 8 && (rs[55] == 1 || rs[55] == 2));     /* 1 : garder, 2 : zéro */
+    return rs[27] && sb == 5 && db == 6 && rs[171] <= 1 && !(rs[24] & 255u) && (rs[25] == 5 || rs[25] == 6) && stencil &&
+           (!rs[14] || !rs[7] || sol) && s_essai != E_REJET;
+}
+
 static Prog *vs_begin(VsEntry **out) {
     if (vs_skipped()) return NULL;
     int id = ((int)R.vs - 3) / 2;
@@ -1440,8 +1620,8 @@ static Prog *vs_begin(VsEntry **out) {
         o->tci = (uint8_t)(t[11] & 7u);
         o->has_tex = R.tex[s] && s_res[R.tex[s]].kind == RK_TEX;
     }
-    k.atest = rs[15] && rs[25] != 8 ? (uint8_t)rs[25] : 0;
-    k.fog = rs[28] != 0;
+    k.atest = rs[15] && rs[25] != 8 && !rejet_inutile(rs) ? (uint8_t)rs[25] : 0;
+    k.fog = rs[28] && v->info.writes_fog;
     k.spec = rs[29] && v->info.writes_d1;
     if (rs[28] && rs[35]) once("brouillard par pixel avec un shader de sommets : brouillard par sommet utilisé");
     int fs = fs_lookup(&k);
@@ -1464,8 +1644,7 @@ static Prog *vs_begin(VsEntry **out) {
         if (!k.s[s].has_tex) continue;
         Res *t = &s_res[R.tex[s]];
         glActiveTexture(GL_TEXTURE0 + (GLenum)s);
-        glBindTexture(GL_TEXTURE_2D, t->gl);
-        apply_sampler(s, t);
+        lier_texture(s, t);
     }
     glActiveTexture(GL_TEXTURE0);
 
@@ -1662,12 +1841,189 @@ static void ex_buf_free(int i) {
     __atomic_store_n(&b->kind, 0, __ATOMIC_RELEASE);
 }
 
+/* ===================== Bilan des pixels d'une image (PC) ===================== */
+
+#if !defined(__vita__)
+/* Diagnostic : PES5_BILAN="9000,9500" note, pour ces images, les pixels remplis, les sommets et les
+ * changements de cible, regroupés par réglages : c'est ce que paie la puce graphique de la Vita. */
+typedef struct { uint32_t cible_w, cible_h, ecran, shader, melange, atest, ecrit_z, etages, tw, th, niveaux, mip, alpha; } BilanCle;
+static struct { BilanCle c; uint32_t dessins, sommets; uint64_t pixels, couverts, nuls, recul, avance, ombre; } s_bilan[256];
+static int s_nbilan, s_bilan_cibles, s_bilan_rt;
+static int bilan_voulu(void) {
+    static const char *plan;
+    static int init;
+    if (!init) { init = 1; plan = getenv("PES5_BILAN"); }
+    for (const char *c = plan; c && *c; c = strchr(c, ',') ? strchr(c, ',') + 1 : NULL)
+        if ((uint32_t)strtoul(c, NULL, 10) == R.frames + 1) return 1;
+    return 0;
+}
+static void dessine(uint32_t op, const uint32_t *a, const uint8_t *p) {
+    switch (op) {
+    case C_DRAW_FVF: ex_draw_fvf(a, p); break;
+    case C_VS_ARRAYS: vs_draw_arrays(a[0], a[1], a[2], NULL, 0); break;
+    case C_VS_INDEXED: vs_draw_indexed(a[0], a[1], a[2], a[3]); break;
+    case C_VS_UP: vs_draw_arrays(a[0], a[1], 0, p, a[2]); break;
+    case C_VS_INDEXED_UP: vs_draw_indexed_up(a, p); break;
+    }
+}
+/* PES5_COMPARE=n ou n@image (première image comparée) : une image sur 50 est dessinée deux fois, avec les réglages normaux puis, dans une
+ * image à part, avec le réglage n de la mesure (E_...) ; l'écart entre les deux est noté. La
+ * comparaison porte sur la première cible plein écran de l'image, celle de la scène. */
+static int s_compare_n, s_compare_dessins, s_compare_rt;
+static GLuint s_compare_fbo, s_compare_src;
+static uint32_t s_compare_w, s_compare_h;
+static int compare_voulu(void) {
+    static int init;
+    static uint32_t debut;
+    if (!init) {
+        const char *v = getenv("PES5_COMPARE"), *d = v ? strchr(v, '@') : NULL;
+        init = 1; s_compare_n = v ? atoi(v) : 0; debut = d ? (uint32_t)strtoul(d + 1, NULL, 10) : 0;
+    }
+    return s_compare_n > 0 && s_compare_n < E_N && R.frames + 1 >= debut && (R.frames + 1) % 50 == 0;
+}
+static void compare_dessin(uint32_t op, const uint32_t *a, const uint8_t *p) {
+    bind_target();
+    if (!R.ecran || (s_compare_dessins && R.rt != s_compare_rt)) return;
+    if (!s_compare_dessins) {
+        s_compare_rt = R.rt;
+        s_compare_src = fbo_for(s_res[s_res[R.rt].owner].gl, s_rt_pw, s_rt_ph, R.ds);
+        s_compare_w = s_rt_pw; s_compare_h = s_rt_ph;
+    }
+    if (!s_compare_fbo) {
+        GLuint tex, rb;
+        glGenTextures(1, &tex);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei)s_rt_pw, (GLsizei)s_rt_ph, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glGenRenderbuffers(1, &rb);
+        glBindRenderbuffer(GL_RENDERBUFFER, rb);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, (GLsizei)s_rt_pw, (GLsizei)s_rt_ph);
+        glGenFramebuffers(1, &s_compare_fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, s_compare_fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, rb);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, s_compare_fbo);
+    s_essai = s_compare_n;
+    if (op == C_CLEAR) ex_clear(a, p); else dessine(op, a, p);
+    s_essai = E_ACTUEL;
+    s_compare_dessins++;
+    R.rt_dirty = 1;
+}
+static void compare_ecrit(void) {
+    uint32_t w = s_compare_w, h = s_compare_h, n1 = 0, n2 = 0, pire = 0;
+    if (!s_compare_dessins) return;
+    uint8_t *x = malloc((size_t)w * h * 4), *y = malloc((size_t)w * h * 4);
+    glBindFramebuffer(GL_FRAMEBUFFER, s_compare_src);
+    glReadPixels(0, 0, (GLsizei)w, (GLsizei)h, GL_RGBA, GL_UNSIGNED_BYTE, x);
+    glBindFramebuffer(GL_FRAMEBUFFER, s_compare_fbo);
+    glReadPixels(0, 0, (GLsizei)w, (GLsizei)h, GL_RGBA, GL_UNSIGNED_BYTE, y);
+    for (uint32_t i = 0; i < w * h; i++) {
+        uint32_t e = 0;
+        for (int k = 0; k < 3; k++) { uint32_t d = (uint32_t)abs(x[4 * i + k] - y[4 * i + k]); if (d > e) e = d; }
+        n1 += e == 1; n2 += e > 1;
+        if (e > pire) pire = e;
+    }
+    host_log("  comparaison, image %u : %d dessins ; « %s » : %u pixels à 1 près, %u au-delà, écart maximal %u",
+             R.frames + 1, s_compare_dessins, E_NOM[s_compare_n], n1, n2, pire);
+    free(x); free(y);
+    s_compare_dessins = 0;
+    R.rt_dirty = 1;
+}
+static GLuint bilan_compte(uint32_t op, const uint32_t *a, const uint8_t *p) {
+    static GLuint q;
+    GLuint px = 0;
+    if (!q) glGenQueries(1, &q);
+    glBeginQuery(0x8914 /* GL_SAMPLES_PASSED */, q);
+    dessine(op, a, p);
+    glEndQuery(0x8914);
+    glGetQueryObjectuiv(q, 0x8866 /* GL_QUERY_RESULT */, &px);
+    return px;
+}
+/* Deux passes : sans test alpha ni écriture (pixels calculés), puis le vrai dessin (pixels gardés). */
+static void bilan_dessin(uint32_t op, const uint32_t *a, const uint8_t *p) {
+    uint32_t t = R.rs[15], z = R.rs[14], m = R.rs[168], st = R.rs[52];
+    R.rs[15] = R.rs[14] = R.rs[168] = R.rs[52] = 0;
+    GLuint couverts = bilan_compte(op, a, p);
+    R.rs[15] = t; R.rs[14] = z; R.rs[168] = m; R.rs[52] = st;
+    /* Test alpha enlevé par rejet_inutile : combien des pixels d'alpha nul changeraient la profondeur
+     * de plus de 64 pas, vers le fond (recul) ou vers l'avant ? */
+    GLuint nuls = 0, recul = 0, avance = 0, ombre = 0;
+    if (op != C_DRAW_FVF && R.rs[15] && rejet_inutile(R.rs)) {
+        uint32_t f = R.rs[23], g = R.rs[25], sf = R.rs[56], sr = R.rs[57], sp = R.rs[55];
+        R.rs[25] = 3; R.rs[14] = R.rs[168] = 0;                 /* alpha == 0, rien d'écrit */
+        R.rs[55] = 1; R.rs[56] = 6; R.rs[57] = 0;               /* où le stencil n'est pas déjà à 0 */
+        if (st) { R.rs[23] = 8; ombre = bilan_compte(op, a, p); }
+        R.rs[52] = 0;
+        glEnable(0x8037 /* GL_POLYGON_OFFSET_FILL */);
+        R.rs[23] = 8; nuls = bilan_compte(op, a, p);
+        R.rs[23] = 5; glPolygonOffset(0.0f, -64.0f); recul = bilan_compte(op, a, p);
+        R.rs[23] = 2; glPolygonOffset(0.0f, 64.0f); avance = bilan_compte(op, a, p);
+        glDisable(0x8037);
+        R.rs[25] = g; R.rs[14] = z; R.rs[168] = m; R.rs[23] = f; R.rs[52] = st; R.rs[56] = sf; R.rs[57] = sr; R.rs[55] = sp;
+        if (!z || !R.rs[7]) recul = avance = 0;
+    }
+    GLuint px = bilan_compte(op, a, p);
+    BilanCle c;
+    memset(&c, 0, sizeof c);
+    c.cible_w = s_rt_pw; c.cible_h = s_rt_ph; c.ecran = (uint32_t)R.ecran; c.shader = op == C_DRAW_FVF ? 0 : R.vs;
+    c.melange = R.rs[27] ? R.rs[19] << 4 | R.rs[20] : 0; c.atest = R.rs[15] ? R.rs[25] << 8 | (R.rs[24] & 255u) : 0;
+    c.ecrit_z = R.rs[14] ? R.rs[7] ? R.rs[23] : 9u : 0; c.alpha = R.tss[0][4] << 16 | R.tss[0][5] << 8 | R.tss[0][6];
+    while (c.etages < NSTAGES && R.tss[c.etages][1] != 1) c.etages++;
+    if (R.tex[0]) { const Res *t = &s_res[R.tex[0]]; c.tw = t->w; c.th = t->h; c.niveaux = t->levels; c.mip = R.tss[0][18]; }
+    int i = 0;
+    while (i < s_nbilan && memcmp(&s_bilan[i].c, &c, sizeof c)) i++;
+    if (i == 256) return;
+    if (i == s_nbilan) { memset(&s_bilan[i], 0, sizeof s_bilan[i]); s_bilan[i].c = c; s_nbilan++; }
+    GLenum mode;
+    s_bilan[i].dessins++; s_bilan[i].pixels += px; s_bilan[i].couverts += couverts; s_bilan[i].nuls += nuls; s_bilan[i].ombre += ombre; s_bilan[i].recul += recul; s_bilan[i].avance += avance; s_bilan[i].sommets += (uint32_t)prim_mode(a[0], a[1], &mode);
+    if (s_bilan_rt != R.rt) { s_bilan_cibles++; s_bilan_rt = R.rt; }
+}
+static void bilan_ecrit(void) {
+    uint64_t px = 0, som = 0, cv = 0, nu = 0, rc = 0, av = 0, om = 0;
+    uint32_t nd = 0;
+    for (int i = 0; i < s_nbilan; i++) { px += s_bilan[i].pixels; cv += s_bilan[i].couverts; nu += s_bilan[i].nuls; om += s_bilan[i].ombre; rc += s_bilan[i].recul; av += s_bilan[i].avance; som += s_bilan[i].sommets; nd += s_bilan[i].dessins; }
+    host_log("  bilan de l'image %u : %u dessins, %u sommets, %.2f Mpixels calculés (%.1f fois l'écran), %.2f gardés, %d changements de cible",
+             R.frames + 1, nd, (unsigned)som, (double)cv / 1e6, (double)cv / (960.0 * 544.0), (double)px / 1e6, s_bilan_cibles);
+    host_log("    image %u, pixels d'alpha nul que rejet_inutile n'écarte plus : %llu, dont profondeur changée %llu vers le fond, %llu vers l'avant, stencil changé %llu",
+             R.frames + 1, (unsigned long long)nu, (unsigned long long)rc, (unsigned long long)av, (unsigned long long)om);
+    for (int n = 0; n < 40; n++) {
+        int m = -1;
+        for (int i = 0; i < s_nbilan; i++) if (s_bilan[i].dessins && (m < 0 || s_bilan[i].couverts > s_bilan[m].couverts)) m = i;
+        if (m < 0) break;
+        const BilanCle *c = &s_bilan[m].c;
+        host_log("    %7u px calculés %7u gardés %6u sommets %4u dessins | cible %ux%u | shader %X | mélange %X, test alpha %X, "
+                 "z %u, alpha %X | %u étage(s) | texture %ux%u, %u niveau(x), mip %u | nuls %u, recul %u, avance %u",
+                 (unsigned)s_bilan[m].couverts, (unsigned)s_bilan[m].pixels, s_bilan[m].sommets, s_bilan[m].dessins, c->cible_w, c->cible_h,
+                 c->shader, c->melange, c->atest, c->ecrit_z, c->alpha, c->etages, c->tw, c->th, c->niveaux, c->mip,
+                 (unsigned)s_bilan[m].nuls, (unsigned)s_bilan[m].recul, (unsigned)s_bilan[m].avance);
+        s_bilan[m].dessins = 0;
+    }
+    s_nbilan = s_bilan_cibles = s_bilan_rt = 0;
+}
+#endif
+
 /* ===================== Exécution des commandes ===================== */
 
 static void exec_cmd(uint32_t op, const uint32_t *a, const uint8_t *p) {
     if (op <= C_LAST_STATE) { apply(&R, op, a, p); return; }
     uint64_t t0 = host_os_perf_counter();
     int slot = ST_DRAW;
+    int dessin = op == C_DRAW_FVF || op == C_VS_ARRAYS || op == C_VS_INDEXED || op == C_VS_UP || op == C_VS_INDEXED_UP;
+    if (dessin && s_essai == E_SOMMETS) {       /* mesure : presque aucun pixel, l'image précédente reste */
+        bind_target();
+        if (R.ecran != s_zone_mesure) {
+            if (R.ecran) { glEnable(GL_SCISSOR_TEST); glScissor(0, 0, 8, 8); }
+            else glDisable(GL_SCISSOR_TEST);
+            s_zone_mesure = R.ecran;
+        }
+    }
+#if !defined(__vita__)
+    int bilan = (dessin || op == C_PRESENT) && bilan_voulu();
+    if (bilan && !dessin) bilan_ecrit();
+    if (bilan && dessin) { bilan_dessin(op, a, p); return; }
+    if (op == C_PRESENT && compare_voulu()) compare_ecrit();
+#endif
     switch (op) {
     case C_CLEAR: ex_clear(a, p); slot = ST_CLEAR; break;
     case C_DRAW_FVF: ex_draw_fvf(a, p); break;
@@ -1686,6 +2042,9 @@ static void exec_cmd(uint32_t op, const uint32_t *a, const uint8_t *p) {
     case C_PRESENT: ex_present(a[0], a[1]); slot = ST_PRESENT; break;
     default: host_fatal("Direct3D : commande inconnue %u dans la file", op);
     }
+#if !defined(__vita__)
+    if ((dessin || op == C_CLEAR) && compare_voulu()) compare_dessin(op, a, p);
+#endif
     st_add(slot, host_os_perf_counter() - t0);
 }
 
@@ -1906,19 +2265,20 @@ static void dv_Reset(void) {
  * exécuter les dessins, effacements, textures et tampons, et la présentation. */
 static struct { uint64_t t, cpu, rcpu, calls, rec, wait, st[ST_N]; uint32_t ring, tours; } s_last;
 extern volatile uint32_t g_pes5_tours;      /* tours de la boucle du jeu (patch_c.py) */
-/* Rythme de PES5 (sub_00410930, appelée juste avant Present) : à chaque image affichée, le
- * mode demandé (0xE953C0 : 0 = automatique, n = n tranches de 1/60 s par image, « strict »)
- * et le nombre de tranches comptées (0xE953CC) ; 0xE953C8 cumule les tranches comptées.
+/* Rythme du jeu (PES5 : sub_00410930, PES3 : sub_00428AE0, appelée juste avant Present) : à chaque image affichée, le
+ * mode demandé (JEU_TRANCHES_MODE) et le nombre de tranches comptées (JEU_TRANCHES).
  * Cases : automatique, strict 1 tranche demandée avec 1, 2, 3, 4+ tranches comptées, strict 2+ demandées. */
 static uint32_t s_pace[6], s_pace_slots_last;
+#if defined(JEU_PES5)
 /* Images où la boucle du jeu (sub_00401BB0) peut sauter des images : partie en cours
  * (0xB0E1D8), vitesse du jeu (float 0xE95404) égale à sa valeur de référence (0xAF8804),
  * au plus une tranche demandée (0xE953B0). */
 static uint32_t s_skip_ok;
+static float pes5_f32(uint32_t a) { union { uint32_t u; float f; } v = { MEM32(a) }; return v.f; }
+#endif
 /* Dessins par shader par image sur la dernière fenêtre de 300 images (plus de 100 : match) ;
  * lu par le profileur de la Vita (host_profile_vita.c). */
 volatile uint32_t g_pes5_vs_draws;
-static float pes5_f32(uint32_t a) { union { uint32_t u; float f; } v = { MEM32(a) }; return v.f; }
 void host_port_wait_stats(uint32_t *n, uint64_t *ticks);
 static void prof_report(uint32_t frames) {
     uint32_t nwait;
@@ -1944,13 +2304,15 @@ static void prof_report(uint32_t frames) {
         double tps = (double)(tours - s_last.tours) * (double)host_os_perf_frequency() / (double)(t - s_last.t);
         char rbuf[48] = "";
         if (s_threaded) snprintf(rbuf, sizeof rbuf, ", calcul %.0f %%", rcpu_pc);
-        double sps = (double)(MEM32(0xE953C8) - s_pace_slots_last) * (double)host_os_perf_frequency() / (double)(t - s_last.t);
+        double sps = (double)(JEU_TRANCHES_TOTAL - s_pace_slots_last) * (double)host_os_perf_frequency() / (double)(t - s_last.t);
         host_log("  rythme du jeu : %.1f tranches comptées/s ; images (sur %u) : automatique %u, strict %u + %u + %u + %u "
                  "(1, 2, 3, 4+ tranches), strict à 2+ tranches demandées %u", sps, frames,
                  s_pace[0], s_pace[1], s_pace[2], s_pace[3], s_pace[4], s_pace[5]);
+#if defined(JEU_PES5)
         host_log("  saut d'images possible sur %u images ; maintenant : partie %u, vitesse %.3f (référence %.3f), "
                  "tranches demandées %u, mode 0x%X", s_skip_ok, MEM32(0xB0E1D8), pes5_f32(0xE95404), pes5_f32(0xAF8804),
                  MEM32(0xE953B0), (unsigned)(uint8_t)MEM8(0xE9551D));
+#endif
         host_log("  temps par image : %.1f ms ; jeu : enregistrement des dessins %.1f + attente du rendu %.1f + reste %.1f "
                  "(code du jeu…), calcul %.0f %% ; rendu (%s) : dessins %.1f + effacements %.1f + textures %.1f + "
                  "présentation %.1f (dont échange %.1f) = %.1f ms%s ; %llu appels indirects par image ; "
@@ -1963,12 +2325,33 @@ static void prof_report(uint32_t frames) {
                  (unsigned)((st[ST_UPLOAD] - s_last.st[ST_UPLOAD]) / frames / 1024u),
                  (unsigned)((s_wcur - s_last.ring) / frames / 1024u), (double)nwait / frames, (double)wticks * per,
                  tps, tps / 60.0 * 100.0);
+        if (mesure_gpu()) {                     /* « réglage ms (mesures) » pour chaque réglage essayé */
+            static uint64_t t_prec[E_N + 1];
+            static uint32_t n_prec[E_N + 1];
+            char ligne[320] = "";
+            for (int e = 0; e <= E_N; e++) {
+                uint64_t te = __atomic_load_n(&s_puce[e].t, __ATOMIC_RELAXED);
+                uint32_t ne = __atomic_load_n(&s_puce[e].n, __ATOMIC_RELAXED), n = ne - n_prec[e];
+                size_t l = strlen(ligne);
+                if (n) snprintf(ligne + l, sizeof ligne - l, "%s %s %.1f (%u)", l ? " ;" : "", E_NOM[e],
+                                (double)(te - t_prec[e]) * per * frames / n, n);
+                t_prec[e] = te; n_prec[e] = ne;
+            }
+            host_log("  puce graphique, ms par image :%s", ligne);
+#if defined(__vita__)
+            host_log("  mémoire libre pour vitaGL : vidéo %u Ko, principale %u Ko", (unsigned)(vglMemFree(VGL_MEM_VRAM) >> 10),
+                     (unsigned)(vglMemFree(VGL_MEM_RAM) >> 10));
+#endif
+        }
 #undef DST
         g_pes5_vs_draws = (uint32_t)((st[ST_VS_DRAWS] - s_last.st[ST_VS_DRAWS]) / frames);
     }
     s_last.t = t; s_last.cpu = cpu; s_last.rcpu = rcpu; s_last.calls = calls;
     s_last.rec = s_front_rec; s_last.wait = s_front_wait; s_last.ring = s_wcur; s_last.tours = tours;
-    s_pace_slots_last = MEM32(0xE953C8); memset(s_pace, 0, sizeof s_pace); s_skip_ok = 0;
+    s_pace_slots_last = JEU_TRANCHES_TOTAL; memset(s_pace, 0, sizeof s_pace);
+#if defined(JEU_PES5)
+    s_skip_ok = 0;
+#endif
     memcpy(s_last.st, st, sizeof st);
 }
 
@@ -2019,10 +2402,12 @@ uint64_t host_port_lecture_max(const char **nom, uint32_t *octets, uint32_t *ret
  * les échantillons pris pendant une image déjà longue de plus de 40 ms. */
 volatile uint64_t g_pes5_present_t;
 static void image_longue(void) {
-    static uint64_t t_prec, att_prec, fw_prec, rec_prec, lt_prec, lo_prec, tex_prec;
+    static uint64_t t_prec, att_prec, fw_prec, rec_prec, lt_prec, lo_prec, tex_prec, tn_prec, to_prec, tc_prec;
     static uint32_t ln_prec, lignes;
     uint64_t t = host_os_perf_counter(), att = host_port_wait_total(), lt, lo;
     uint64_t tex = __atomic_load_n(&s_st[ST_TEX], __ATOMIC_RELAXED);
+    uint64_t tn = __atomic_load_n(&s_st[ST_TEX_N], __ATOMIC_RELAXED), to = __atomic_load_n(&s_st[ST_TEX_KO], __ATOMIC_RELAXED);
+    uint64_t tc = __atomic_load_n(&s_st[ST_TEX_CONV], __ATOMIC_RELAXED);
     uint32_t ln, warg, wret, loct, lret;
     const char *wwhat, *lnom;
     host_port_lectures(&lt, &lo, &ln);
@@ -2040,24 +2425,25 @@ static void image_longue(void) {
                      (double)(lt - lt_prec) * ms, ln - ln_prec, (unsigned long long)((lo - lo_prec) >> 10),
                      (double)lmax * ms, loct >> 10, lnom, lret);
         host_log("  image longue %u : %.0f ms ; lectures : %s ; attentes %.1f ms (la plus longue : %s(0x%X) %.1f ms, "
-                 "depuis 0x%08X) ; attente du rendu %.1f ; enregistrement %.1f ; reste %.1f ms ; rendu : textures %.1f ms ; "
+                 "depuis 0x%08X) ; attente du rendu %.1f ; enregistrement %.1f ; reste %.1f ms ; rendu : textures %.1f ms (%u, %u Ko, dont conversion %.1f ms) ; "
                  "tranches %u, partie %u, match %u", D.frames, d, lect, a, wwhat, warg, (double)wmax * ms, wret, fw, rec,
-                 d - a - fw - rec, (double)(tex - tex_prec) * ms, MEM32(0xE953CC), MEM32(0xB0E1D8), g_pes5_vs_draws > 100);
+                 d - a - fw - rec, (double)(tex - tex_prec) * ms, (unsigned)(tn - tn_prec), (unsigned)((to - to_prec) >> 10),
+                 (double)(tc - tc_prec) * ms, JEU_TRANCHES, JEU_PARTIE, g_pes5_vs_draws > 100);
         if (lignes == 3000) host_log("  (images longues : 3000 lignes, les suivantes sont omises)");
     }
     t_prec = t; att_prec = att; fw_prec = s_front_wait; rec_prec = s_front_rec;
-    lt_prec = lt; lo_prec = lo; ln_prec = ln; tex_prec = tex;
+    lt_prec = lt; lo_prec = lo; ln_prec = ln; tex_prec = tex; tn_prec = tn; to_prec = to; tc_prec = tc;
     g_pes5_present_t = t;
 }
 
-/* Entre deux images : 16/9 dès que le jeu tourne (0xB0E1D8 vaut 1 dès sa deuxième image), menus
+/* Entre deux images : 16/9 dès que le jeu tourne (JEU_PARTIE, vrai dès sa deuxième image), menus
  * comme matchs. La première image, avant que le jeu ait tout réglé, reste en 4:3. */
 static void format_image(void) {
-    uint32_t large = s_wide != 0.0f && MEM32(PES5_PARTIE) != 0;
+    uint32_t large = s_wide != 0.0f && JEU_PARTIE != 0;
     if ((int)large == D.large) return;
     put_state(C_LARGE, 1, &large, NULL, 0);
     g_pes5_largeur = large ? (double)s_wide : 1.0;
-    MEM8(0xE97FD0) = 1;                     /* matrices de la caméra à refaire (sub_0042DCA0) */
+    MEM8(CAMERA_A_REFAIRE) = 1;
     host_log("  format : %s à partir de l'image %u", large ? "16/9" : "4/3", D.frames + 1);
 }
 
@@ -2068,6 +2454,7 @@ static void dv_Present(void) {
     image_longue();
 #if !defined(__vita__)
     if (D.frames == 30 && getenv("PES5_NATIVE_TEST")) host_native_selftest();
+    host_os_vite_image(D.frames);
     /* Essai : PES5_RALENTIR=<ms>[@<image>] allonge chaque image affichée (attente active),
      * à partir de l'image donnée, pour imiter sur PC un appareil en retard sur le rythme de
      * 60 images/s, comme la Vita (les images sautées par le jeu ne sont pas ralenties). */
@@ -2091,9 +2478,11 @@ static void dv_Present(void) {
         }
     }
 #endif
-    {   uint32_t n = MEM32(0xE953C0), k = MEM32(0xE953CC);
+    {   uint32_t n = JEU_TRANCHES_MODE, k = JEU_TRANCHES;
         s_pace[n == 0 ? 0 : n >= 2 ? 5 : k >= 4 ? 4 : k == 0 ? 1 : k]++;
+#if defined(JEU_PES5)
         if (MEM32(0xB0E1D8) && MEM32(0xE95404) == MEM32(0xAF8804) && MEM32(0xE953B0) <= 1) s_skip_ok++;
+#endif
     }
     uint32_t shot = 0, *a;
     for (int i = 0; i < s_nshots; i++) if (s_shots[i] == D.frames) shot = 1;
@@ -2215,7 +2604,10 @@ static void dv_CreateRenderTarget(void) {
 static void dv_SetRenderTarget(void) {
     uint32_t rt = ARG(1), ds = ARG(2);
     uint32_t a[3] = { rt ? (uint32_t)IDX_OF(rt) : 0u, ds ? (uint32_t)IDX_OF(ds) : 0u, 0 };
-    a[2] = (a[0] ? (int)a[0] : D.rt) == D.bb_surf || (ds && ds == MEM32(PES5_SCENE_DEPTH));
+    a[2] = (a[0] ? (int)a[0] : D.rt) == D.bb_surf;
+#if defined(JEU_PES5)
+    a[2] |= ds && ds == MEM32(PES5_SCENE_DEPTH);
+#endif
     put_state(C_RT, 3, a, NULL, 0);
     STDCALL_RET(3, D3D_OK_);
 }
@@ -2244,7 +2636,7 @@ static void dv_Clear(void) {
 
 static void dv_SetTransform(void) {
     float *slot = xform_slot(&D, ARG(1));
-    if (slot && memcmp(slot, G2H(ARG(2)), 64)) { uint32_t a[1] = { ARG(1) }; put_state(C_XFORM, 1, a, G2H(ARG(2)), 64); }
+    if (slot) { uint32_t a[1] = { ARG(1) }; change_state(C_XFORM, 1, a, G2H(ARG(2)), 64); }
     STDCALL_RET(3, D3D_OK_);
 }
 static void dv_GetTransform(void) {
@@ -2263,14 +2655,14 @@ static void dv_MultiplyTransform(void) {
             r[i * 4 + j] = s;
         }
         uint32_t args[1] = { ARG(1) };
-        put_state(C_XFORM, 1, args, r, 64);
+        change_state(C_XFORM, 1, args, r, 64);
     }
     STDCALL_RET(3, D3D_OK_);
 }
 static void dv_SetViewport(void) {
     uint32_t p = ARG(1);
     uint32_t a[6] = { MEM32(p), MEM32(p + 4), MEM32(p + 8), MEM32(p + 12), MEM32(p + 16), MEM32(p + 20) };
-    put_state(C_VP, 6, a, NULL, 0);
+    change_state(C_VP, 6, a, NULL, 0);
     STDCALL_RET(2, D3D_OK_);
 }
 static void dv_GetViewport(void) {
@@ -2288,7 +2680,7 @@ static void dv_GetLightEnable(void) { MEM32(ARG(2)) = 0; STDCALL_RET(3, D3D_OK_)
 static void dv_SetClipPlane(void) { STDCALL_RET(3, D3D_OK_); }
 static void dv_SetRenderState(void) {
     uint32_t k = ARG(1), v = ARG(2);
-    if (k < 256 && D.rs[k] != v) { uint32_t a[2] = { k, v }; put_state(C_RS, 2, a, NULL, 0); }
+    if (k < 256) { uint32_t a[2] = { k, v }; change_state(C_RS, 2, a, NULL, 0); }
     STDCALL_RET(3, D3D_OK_);
 }
 static void dv_GetRenderState(void) { MEM32(ARG(2)) = ARG(1) < 256 ? D.rs[ARG(1)] : 0; STDCALL_RET(3, D3D_OK_); }
@@ -2305,7 +2697,7 @@ static void dv_SetTexture(void) {
     uint32_t s = ARG(1), obj = ARG(2);
     if (s < NSTAGES) {
         uint32_t a[2] = { s, obj ? (uint32_t)IDX_OF(obj) : 0u };
-        if ((uint32_t)D.tex[s] != a[1]) put_state(C_TEX, 2, a, NULL, 0);
+        change_state(C_TEX, 2, a, NULL, 0);
     }
     STDCALL_RET(3, D3D_OK_);
 }
@@ -2315,7 +2707,7 @@ static void dv_GetTextureStageState(void) {
 }
 static void dv_SetTextureStageState(void) {
     uint32_t s = ARG(1), k = ARG(2), v = ARG(3);
-    if (s < NSTAGES && k < 32 && D.tss[s][k] != v) { uint32_t a[3] = { s, k, v }; put_state(C_TSS, 3, a, NULL, 0); }
+    if (s < NSTAGES && k < 32) { uint32_t a[3] = { s, k, v }; change_state(C_TSS, 3, a, NULL, 0); }
     STDCALL_RET(4, D3D_OK_);
 }
 static void dv_ValidateDevice(void) { if (ARG(1)) MEM32(ARG(1)) = 1; STDCALL_RET(2, D3D_OK_); }
@@ -2415,21 +2807,16 @@ static void dv_CreateVertexShader(void) {
 }
 static void dv_SetVertexShader(void) {
     uint32_t a[1] = { ARG(1) };
-    put_state(C_VS, 1, a, NULL, 0);
+    change_state(C_VS, 1, a, NULL, 0);
     STDCALL_RET(2, D3D_OK_);
 }
 static void dv_GetVertexShader(void) { MEM32(ARG(1)) = D.vs; STDCALL_RET(2, D3D_OK_); }
 static void dv_DeleteVertexShader(void) { STDCALL_RET(2, D3D_OK_); }
-/* Les réglages déjà en place ne sont pas renvoyés au fil de rendu : D reflète tout ce qui a
- * été inscrit (apply), et le jeu renvoie souvent les mêmes valeurs à chaque modèle
- * (brouillard, lumières, matrices). Au profil d'un match, ces appels prenaient près de 7 %
- * du fil du jeu. */
 static void dv_SetVertexShaderConstant(void) {
     uint32_t reg = ARG(1), n = ARG(3);
     if (reg < 96) {
         uint32_t a[2] = { reg, reg + n <= 96 ? n : 96 - reg };
-        const void *src = G2H(ARG(2));
-        if (memcmp(D.vsc + 4 * reg, src, 16u * a[1])) put_state(C_VSC, 2, a, src, 16u * a[1]);
+        change_state(C_VSC, 2, a, G2H(ARG(2)), 16u * a[1]);
     }
     STDCALL_RET(4, D3D_OK_);
 }
@@ -2441,7 +2828,7 @@ static void dv_GetVertexShaderConstant(void) {
 static void dv_SetStreamSource(void) {
     if (ARG(1) < 16) {
         uint32_t a[3] = { ARG(1), ARG(2) ? (uint32_t)IDX_OF(ARG(2)) : 0u, ARG(3) };
-        if ((uint32_t)D.svb[a[0]] != a[1] || D.sstride[a[0]] != a[2]) put_state(C_STREAM, 3, a, NULL, 0);
+        change_state(C_STREAM, 3, a, NULL, 0);
     }
     STDCALL_RET(4, D3D_OK_);
 }
@@ -2453,7 +2840,7 @@ static void dv_GetStreamSource(void) {
 }
 static void dv_SetIndices(void) {
     uint32_t a[2] = { ARG(1) ? (uint32_t)IDX_OF(ARG(1)) : 0u, ARG(2) };
-    if ((uint32_t)D.ib != a[0] || D.base_vertex != a[1]) put_state(C_INDICES, 2, a, NULL, 0);
+    change_state(C_INDICES, 2, a, NULL, 0);
     STDCALL_RET(3, D3D_OK_);
 }
 static void dv_GetIndices(void) {
@@ -2464,7 +2851,7 @@ static void dv_GetIndices(void) {
 static void dv_CreatePixelShader(void) { MEM32(ARG(2)) = 3u + 2u * (uint32_t)s_nps++; STDCALL_RET(3, D3D_OK_); }
 static void dv_SetPixelShader(void) {
     uint32_t a[1] = { ARG(1) };
-    if (D.ps != a[0]) put_state(C_PS, 1, a, NULL, 0);
+    change_state(C_PS, 1, a, NULL, 0);
     STDCALL_RET(2, D3D_OK_);
 }
 static void dv_GetPixelShader(void) { MEM32(ARG(1)) = D.ps; STDCALL_RET(2, D3D_OK_); }
@@ -2486,12 +2873,12 @@ static void free_texture(int ti) {
 
 static void tx_QueryInterface(void) { MEM32(ARG(2)) = ARG(0); STDCALL_RET(3, D3D_OK_); }
 static void tx_AddRef(void) { Res *t = RES_OF(ARG(0)); STDCALL_RET(1, (uint32_t)++t->refs); }
-static void tx_Release(void) {
-    int ti = IDX_OF(ARG(0));
+static uint32_t release_texture(int ti) {
     int r = --s_res[ti].refs;
     if (r <= 0 && ti != D.bb_tex) { free_texture(ti); r = 0; }
-    STDCALL_RET(1, (uint32_t)(r < 0 ? 0 : r));
+    return (uint32_t)(r < 0 ? 0 : r);
 }
+static void tx_Release(void) { STDCALL_RET(1, release_texture(IDX_OF(ARG(0)))); }
 static void tx_GetDevice(void) { MEM32(ARG(1)) = s_dev_obj; STDCALL_RET(2, D3D_OK_); }
 static void tx_SetPriority(void) { STDCALL_RET(2, 0); }
 static void tx_GetPriority(void) { STDCALL_RET(1, 0); }
@@ -2598,10 +2985,7 @@ static void sf_Release(void) {
     int si = IDX_OF(ARG(0));
     Res *s = &s_res[si];
     if (s->owner) {
-        int ti = s->owner;
-        int r = --s_res[ti].refs;
-        if (r <= 0 && ti != D.bb_tex) { free_texture(ti); r = 0; }
-        STDCALL_RET(1, (uint32_t)(r < 0 ? 0 : r));
+        STDCALL_RET(1, release_texture(s->owner));
         return;
     }
     int r = --s->refs;
@@ -2650,8 +3034,7 @@ static void sf_UnlockRect(void) {
  * verrouillée est copiée dans la file à chaque Unlock. */
 static void bf_QueryInterface(void) { MEM32(ARG(2)) = ARG(0); STDCALL_RET(3, D3D_OK_); }
 static void bf_AddRef(void) { Res *b = RES_OF(ARG(0)); STDCALL_RET(1, (uint32_t)++b->refs); }
-static void bf_Release(void) {
-    int i = IDX_OF(ARG(0));
+static uint32_t release_buffer(int i) {
     Res *b = &s_res[i];
     int r = --b->refs;
     if (r <= 0) {
@@ -2665,7 +3048,55 @@ static void bf_Release(void) {
         put1(C_BUF_FREE, (uint32_t)i);
         r = 0;
     }
-    STDCALL_RET(1, (uint32_t)r);
+    return (uint32_t)r;
+}
+static void bf_Release(void) { STDCALL_RET(1, release_buffer(IDX_OF(ARG(0)))); }
+
+/* ---- Blocs d'états : méthodes ---- */
+
+/* Références d'un réglage rangé dans un bloc : prises (d = 1) ou rendues (d = -1). */
+static void ref_bloc(uint32_t op, const uint32_t *a, int d) {
+    int i = op == C_TEX || op == C_STREAM ? (int)a[1] : op == C_INDICES ? (int)a[0] : 0;
+    if (!i) return;
+    if (d > 0) s_res[i].refs++;
+    else if (op == C_TEX) release_texture(i);
+    else release_buffer(i);
+}
+static Bloc *bloc_de(uint32_t poignee) {
+    return poignee && poignee <= MAX_BLOCS && s_blocs[poignee].pris ? &s_blocs[poignee] : NULL;
+}
+static void dv_BeginStateBlock(void) {
+    int i = 1;
+    while (i <= MAX_BLOCS && s_blocs[i].pris) i++;
+    if (s_enreg || i > MAX_BLOCS) { once("BeginStateBlock refusé"); STDCALL_RET(1, D3DERR_INVALIDCALL_); return; }
+    s_blocs[i].pris = 1; s_blocs[i].n = 0;
+    s_enreg = i;
+    STDCALL_RET(1, D3D_OK_);
+}
+static void dv_EndStateBlock(void) {
+    if (!s_enreg) { STDCALL_RET(2, D3DERR_INVALIDCALL_); return; }
+    MEM32(ARG(1)) = (uint32_t)s_enreg;
+    s_enreg = 0;
+    STDCALL_RET(2, D3D_OK_);
+}
+static void dv_ApplyStateBlock(void) {
+    const Bloc *b = bloc_de(ARG(1));
+    if (!b || s_enreg) { STDCALL_RET(2, D3DERR_INVALIDCALL_); return; }
+    const BlocHdr *h;
+    for (uint32_t pos = 0; (h = suivant(b, &pos)) != NULL;) {
+        const uint32_t *a = (const uint32_t *)(h + 1);
+        change_state(h->op, h->nargs, a, a + h->nargs, h->pbytes);
+    }
+    STDCALL_RET(2, D3D_OK_);
+}
+static void dv_DeleteStateBlock(void) {
+    Bloc *b = bloc_de(ARG(1));
+    if (!b) { STDCALL_RET(2, D3DERR_INVALIDCALL_); return; }
+    const BlocHdr *h;
+    for (uint32_t pos = 0; (h = suivant(b, &pos)) != NULL;) ref_bloc(h->op, (const uint32_t *)(h + 1), -1);
+    free(b->data);
+    memset(b, 0, sizeof *b);
+    STDCALL_RET(2, D3D_OK_);
 }
 static void bf_GetDevice(void) { MEM32(ARG(1)) = s_dev_obj; STDCALL_RET(2, D3D_OK_); }
 static void bf_SetPriority(void) { STDCALL_RET(2, 0); }
@@ -2756,7 +3187,8 @@ static void build_tables(void) {
         M(dv, SetVertexShader), M(dv, GetVertexShader), M(dv, DeleteVertexShader), M(dv, SetVertexShaderConstant),
         M(dv, GetVertexShaderConstant), M(dv, SetStreamSource), M(dv, GetStreamSource), M(dv, SetIndices),
         M(dv, GetIndices), M(dv, CreatePixelShader), M(dv, SetPixelShader), M(dv, GetPixelShader),
-        M(dv, DeletePixelShader), M(dv, SetPixelShaderConstant),
+        M(dv, DeletePixelShader), M(dv, SetPixelShaderConstant), M(dv, BeginStateBlock), M(dv, EndStateBlock),
+        M(dv, ApplyStateBlock), M(dv, DeleteStateBlock),
     };
     static const HostShim tex[] = {
         M(tx, QueryInterface), M(tx, AddRef), M(tx, Release), M(tx, GetDevice), M(tx, SetPriority), M(tx, GetPriority),

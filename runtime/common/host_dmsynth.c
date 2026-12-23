@@ -15,9 +15,14 @@
  * relâchement), vélocité, volume et panoramique du canal. Le résultat est ajouté au
  * mixeur DirectSound (host_audio_mix -> host_dmsynth_mix). C portable, commun au PC et
  * à la Vita : les structures de DirectMusic viennent de host_dmusic_types.h. La
- * réverbération (CC91) n'est pas rendue. */
+ * réverbération (CC91) n'est pas rendue.
+ *
+ * PES3 passe par l'étage au-dessus (segments, styles, motifs : host_dmotifs.c), qui charge ses
+ * banques DLS avec host_dmsynth_banque et joue ses notes avec synth_note. */
 #include "host.h"
 #include "host_os.h"
+#include "host_dmsynth.h"
+#include "host_riff.h"
 #include "host_dmusic_types.h"
 
 #include <math.h>
@@ -78,6 +83,8 @@ typedef struct {
     uint32_t loop_type, ls, ll;
     int keygroup;
     Env env;
+    int sortie;                   /* banque : 1 = gauche, 2 = droite (échantillon stéréo en deux parties) */
+    float coupure, resonance;     /* banque : filtre passe-bas, Hz (0 = aucun) et facteur Q */
 } SRegion;
 
 #define MAX_INSTS 1024
@@ -99,6 +106,13 @@ typedef struct {
     float cents, vgain, amp, att_inc, dec_k, sus, rel_k;
     uint32_t ls, le;
     int32_t off_in;               /* note DMUS_NOTE_PMSG : trames avant relâchement (0 = aucun) */
+    /* notes des banques (synth_note) : volume et panoramique fixés au départ de la note */
+    uint32_t proprio;             /* 0 = note reçue par SendPMsg */
+    int voie;
+    int32_t retard;               /* trames avant le départ */
+    float gg, gd;
+    int filtre;
+    float b0, b1, b2, a1, a2, z1, z2;
 } Voice;
 
 #define NCHAN 1024
@@ -521,10 +535,44 @@ static void note_off(uint32_t pch, int note) {
     Chan *c = chan(pch);
     for (int i = 0; i < MAX_VOICES; i++) {
         Voice *v = &s_voice[i];
-        if (!v->on || v->pch != pch || v->note != note || v->stage == ST_RELEASE) continue;
+        if (!v->on || v->proprio || v->pch != pch || v->note != note || v->stage == ST_RELEASE) continue;
         if (c->pedal >= 64) v->held = 1;
         else release_voice(v);
     }
+}
+
+static void start_voice(Voice *v, const SRegion *g, SWave *w, int note, int vel, int32_t dur_frames) {
+    float r = (float)s_out_rate;
+    memset(v, 0, sizeof *v);
+    v->on = 1;
+    v->age = ++s_age;
+    v->note = note;
+    v->keygroup = g->keygroup;
+    v->w = w;
+    v->cents = (float)((note - g->unity) * 100 + g->fine);
+    float vg = (float)vel / 127.0f;
+    v->vgain = vg * vg * g->gain;
+    /* enveloppe */
+    v->sus = g->env.sustain;
+    v->att_inc = g->env.attack > 0.0005f ? 1.0f / (g->env.attack * r) : 2.0f;
+    v->dec_k = g->env.decay > 0.0005f ? powf(10.0f, -96.0f / 20.0f / (g->env.decay * r)) : 0.0f;
+    float rel = g->env.release < 0.005f ? 0.005f : g->env.release;  /* 5 ms mini : pas de clic */
+    v->rel_k = powf(10.0f, -96.0f / 20.0f / (rel * r));
+    v->stage = ST_ATTACK;
+    v->amp = 0.0f;
+    /* boucle */
+    if (g->nloops && g->ll > 1 && g->ls < w->frames) {
+        v->loop = 1;
+        v->loop_release = g->loop_type == 1;                    /* WLOOP_TYPE_RELEASE */
+        v->ls = g->ls;
+        v->le = g->ls + g->ll <= w->frames ? g->ls + g->ll : w->frames;
+    }
+    v->off_in = dur_frames;
+}
+static void count_voices(void) {
+    int n = 0;
+    for (int i = 0; i < MAX_VOICES; i++) n += s_voice[i].on;
+    if ((uint32_t)n > st_peak_voices) st_peak_voices = (uint32_t)n;
 }
 
 static void note_on(uint32_t pch, int note, int vel, int32_t dur_frames) {
@@ -538,7 +586,6 @@ static void note_on(uint32_t pch, int note, int vel, int32_t dur_frames) {
         return;
     }
     note_off(pch, note);                                            /* même note relancée */
-    float r = (float)s_out_rate;
     for (int k = 0; k < in->nreg; k++) {
         SRegion *g = &in->reg[k];
         if (note < g->klo || note > g->khi || vel < g->vlo || vel > g->vhi) continue;
@@ -546,38 +593,12 @@ static void note_on(uint32_t pch, int note, int vel, int32_t dur_frames) {
         if (!w || !w->frames) continue;
         if (g->keygroup)
             for (int i = 0; i < MAX_VOICES; i++)
-                if (s_voice[i].on && s_voice[i].pch == pch && s_voice[i].keygroup == g->keygroup) s_voice[i].on = 0;
+                if (s_voice[i].on && !s_voice[i].proprio && s_voice[i].pch == pch && s_voice[i].keygroup == g->keygroup) s_voice[i].on = 0;
         Voice *v = alloc_voice();
-        memset(v, 0, sizeof *v);
-        v->on = 1;
+        start_voice(v, g, w, note, vel, dur_frames);
         v->pch = pch;
-        v->age = ++s_age;
-        v->note = note;
-        v->keygroup = g->keygroup;
-        v->w = w;
-        v->cents = (float)((note - g->unity) * 100 + g->fine);
-        float vg = (float)vel / 127.0f;
-        v->vgain = vg * vg * g->gain;
-        /* enveloppe */
-        v->sus = g->env.sustain;
-        v->att_inc = g->env.attack > 0.0005f ? 1.0f / (g->env.attack * r) : 2.0f;
-        v->dec_k = g->env.decay > 0.0005f ? powf(10.0f, -96.0f / 20.0f / (g->env.decay * r)) : 0.0f;
-        float rel = g->env.release < 0.005f ? 0.005f : g->env.release;  /* 5 ms mini : pas de clic */
-        v->rel_k = powf(10.0f, -96.0f / 20.0f / (rel * r));
-        v->stage = ST_ATTACK;
-        v->amp = 0.0f;
-        /* boucle */
-        if (g->nloops && g->ll > 1 && g->ls < w->frames) {
-            v->loop = 1;
-            v->loop_release = g->loop_type == 1;                    /* WLOOP_TYPE_RELEASE */
-            v->ls = g->ls;
-            v->le = g->ls + g->ll <= w->frames ? g->ls + g->ll : w->frames;
-        }
-        v->off_in = dur_frames;
     }
-    int n = 0;
-    for (int i = 0; i < MAX_VOICES; i++) n += s_voice[i].on;
-    if ((uint32_t)n > st_peak_voices) st_peak_voices = (uint32_t)n;
+    count_voices();
 }
 
 static void control_change(uint32_t pch, int cc, int val) {
@@ -593,18 +614,18 @@ static void control_change(uint32_t pch, int cc, int val) {
         c->pedal = (uint8_t)val;
         if (val < 64)
             for (int i = 0; i < MAX_VOICES; i++)
-                if (s_voice[i].on && s_voice[i].pch == pch && s_voice[i].held) { s_voice[i].held = 0; release_voice(&s_voice[i]); }
+                if (s_voice[i].on && !s_voice[i].proprio && s_voice[i].pch == pch && s_voice[i].held) { s_voice[i].held = 0; release_voice(&s_voice[i]); }
         break;
     case 100: c->rpn_lsb = (uint8_t)val; break;
     case 101: c->rpn_msb = (uint8_t)val; break;
     case 120:                                                       /* tous les sons coupés */
-        for (int i = 0; i < MAX_VOICES; i++) if (s_voice[i].on && s_voice[i].pch == pch) s_voice[i].on = 0;
+        for (int i = 0; i < MAX_VOICES; i++) if (s_voice[i].on && !s_voice[i].proprio && s_voice[i].pch == pch) s_voice[i].on = 0;
         break;
     case 121:                                                       /* contrôleurs remis à zéro */
         c->expr = 127; c->pedal = 0; c->bend = 0; c->rpn_msb = c->rpn_lsb = 127;
         break;
     case 123:                                                       /* toutes les notes relâchées */
-        for (int i = 0; i < MAX_VOICES; i++) if (s_voice[i].on && s_voice[i].pch == pch) release_voice(&s_voice[i]);
+        for (int i = 0; i < MAX_VOICES; i++) if (s_voice[i].on && !s_voice[i].proprio && s_voice[i].pch == pch) release_voice(&s_voice[i]);
         break;
     }
 }
@@ -673,6 +694,190 @@ void host_pf_SendPMsg(void) {
     STDCALL_RET(2, S_OK_);
 }
 
+/* ===================== Banques DLS complètes (motifs de PES3) ===================== */
+
+struct SynthBanque { int nw, ni; SWave *w; SInst *in; uint32_t pcm; };
+
+static Chan s_chan_neutre = { .init = 1, .vol = 127, .expr = 127, .pan = 64, .bend_range = 2.0f };
+static float s_voie[SYNTH_VOIES];
+
+void host_dmsynth_lock(void) { host_lock_enter(s_lock); }
+void host_dmsynth_unlock(void) { host_lock_leave(s_lock); }
+
+/* « wsmp » : note de référence, accord, atténuation et boucle. */
+static void lire_wsmp(const RiffBloc *b, SRegion *g) {
+    if (b->n < 20) return;
+    g->unity = riff_u16(b->p + 4);
+    g->fine = (int16_t)riff_u16(b->p + 6);
+    g->gain = powf(10.0f, -fabsf((float)(int32_t)riff_u32(b->p + 8) / 655360.0f) / 20.0f);
+    uint32_t cb = riff_u32(b->p);
+    g->nloops = (int)riff_u32(b->p + 16);
+    if (g->nloops && cb + 16 <= b->n) {
+        g->loop_type = riff_u32(b->p + cb + 4);
+        g->ls = riff_u32(b->p + cb + 8);
+        g->ll = riff_u32(b->p + cb + 12);
+    }
+}
+/* « lart » / « lar2 » : réglages fixes (enveloppe de volume et filtre). */
+static void lire_art(const RiffBloc *liste, SRegion *g) {
+    RiffBloc b;
+    RIFF_PARCOURS(b, liste->p, liste->n) {
+        if ((!RIFF_EST(b, "art1") && !RIFF_EST(b, "art2")) || b.n < 8) continue;
+        const uint8_t *c = b.p + riff_u32(b.p);
+        for (uint32_t i = 0, n = riff_u32(b.p + 4); i < n && (uint32_t)(c - b.p) + 12 <= b.n; i++, c += 12) {
+            int32_t v = (int32_t)riff_u32(c + 8);
+            if (riff_u16(c) || riff_u16(c + 2)) continue;
+            switch (riff_u16(c + 4)) {
+            case 0x0206: g->env.attack = tc_secs(v); break;
+            case 0x0207: g->env.decay = tc_secs(v); break;
+            case 0x0209: g->env.release = tc_secs(v); break;
+            case 0x020A: g->env.sustain = sustain_amp(v); break;
+            case 0x0500: g->coupure = v == 0x7FFFFFFF ? 0.0f : 440.0f * powf(2.0f, ((float)v / 65536.0f - 6900.0f) / 1200.0f); break;
+            case 0x0501: g->resonance = 0.7071f * powf(10.0f, (float)v / 655360.0f / 20.0f); break;
+            }
+        }
+    }
+}
+
+void host_dmsynth_banque_fin(SynthBanque *b) {
+    if (!b) return;
+    host_lock_enter(s_lock);
+    for (int i = 0; i < b->nw; i++) stop_voices_of_wave(&b->w[i]);
+    host_lock_leave(s_lock);
+    for (int i = 0; i < b->ni; i++) free(b->in[i].reg);
+    if (b->pcm) host_free(b->pcm);
+    free(b->w); free(b->in); free(b);
+}
+
+SynthBanque *host_dmsynth_banque(const uint8_t *d, uint32_t taille) {
+    RiffBloc b, c, e, f, h, fichier, ondes = {0}, insts = {0}, table = {0};
+    if (!riff_ouvre(d, taille, "DLS ", &fichier)) return NULL;
+    RIFF_PARCOURS(b, fichier.p, fichier.n) { if (RIFF_EST(b, "wvpl")) ondes = b; else if (RIFF_EST(b, "lins")) insts = b; else if (RIFF_EST(b, "ptbl")) table = b; }
+    if (!ondes.p || !insts.p || !table.p || table.n < 8) return NULL;
+    SynthBanque *q = calloc(1, sizeof *q);
+    /* échantillons : comptés puis copiés d'un bloc */
+    uint32_t octets = 0;
+    RIFF_PARCOURS(b, ondes.p, ondes.n) { q->nw++; RIFF_PARCOURS(c, b.p, b.n) if (RIFF_EST(c, "data")) octets += (c.n + 3) & ~3u; }
+    q->w = calloc((size_t)(q->nw ? q->nw : 1), sizeof *q->w);
+    uint32_t *debut = calloc((size_t)(q->nw ? q->nw : 1), sizeof *debut);
+    RiffBloc *wsmp = calloc((size_t)(q->nw ? q->nw : 1), sizeof *wsmp);
+    q->pcm = octets ? host_alloc(octets, 0) : 0;
+    uint32_t pris = 0;
+    int k = 0;
+    RIFF_PARCOURS(b, ondes.p, ondes.n) {
+        SWave *w = &q->w[k];
+        debut[k] = (uint32_t)(b.p - 12 - ondes.p);              /* ptbl compte depuis le début de wvpl */
+        RIFF_PARCOURS(c, b.p, b.n) {
+            if (RIFF_EST(c, "fmt ") && c.n >= 16 && riff_u16(c.p) == 1) {
+                w->channels = riff_u16(c.p + 2); w->rate = riff_u32(c.p + 4); w->align = riff_u16(c.p + 12); w->bits = riff_u16(c.p + 14);
+            } else if (RIFF_EST(c, "wsmp")) wsmp[k] = c;
+            else if (RIFF_EST(c, "data") && q->pcm) {
+                memcpy(G2H(q->pcm + pris), c.p, c.n);
+                w->data = (const uint8_t *)G2H(q->pcm + pris);
+                w->frames = c.n;                                  /* en octets, converti plus bas */
+                pris += (c.n + 3) & ~3u;
+            }
+        }
+        w->used = w->data && w->align && (w->bits == 8 || w->bits == 16) && w->channels >= 1 && w->channels <= 2 && w->rate;
+        w->frames = w->used ? w->frames / (uint32_t)w->align : 0;
+        k++;
+    }
+    RIFF_PARCOURS(b, insts.p, insts.n) if (RIFF_EST(b, "ins ")) q->ni++;
+    q->in = calloc((size_t)(q->ni ? q->ni : 1), sizeof *q->in);
+    k = 0;
+    RIFF_PARCOURS(b, insts.p, insts.n) {
+        if (!RIFF_EST(b, "ins ")) continue;
+        SInst *in = &q->in[k++];
+        SRegion commun = { .env = ENV_DEFAULT, .resonance = 0.7071f };
+        RIFF_PARCOURS(c, b.p, b.n) {
+            if (RIFF_EST(c, "insh") && c.n >= 12) {
+                uint32_t bq = riff_u32(c.p + 4);
+                in->patch = (bq >> 8 & 0x7F) << 16 | (bq & 0x7F) << 8 | (riff_u32(c.p + 8) & 0x7F) | (bq & 0x80000000u);
+            } else if (RIFF_EST(c, "lart") || RIFF_EST(c, "lar2")) lire_art(&c, &commun);
+            else if (RIFF_EST(c, "lrgn")) { RIFF_PARCOURS(e, c.p, c.n) in->nreg++; }
+        }
+        in->reg = calloc((size_t)(in->nreg ? in->nreg : 1), sizeof *in->reg);
+        in->used = 1;
+        int m = 0;
+        RIFF_PARCOURS(c, b.p, b.n) {
+            if (!RIFF_EST(c, "lrgn")) continue;
+            RIFF_PARCOURS(e, c.p, c.n) {
+                SRegion *g = &in->reg[m++];
+                RiffBloc propre = {0};
+                *g = commun;
+                g->wave_dlid = 0xFFFFFFFFu;
+                RIFF_PARCOURS(f, e.p, e.n) {
+                    if (RIFF_EST(f, "rgnh") && f.n >= 12) {
+                        g->klo = riff_u16(f.p); g->khi = riff_u16(f.p + 2); g->vlo = riff_u16(f.p + 4); g->vhi = riff_u16(f.p + 6);
+                        g->keygroup = riff_u16(f.p + 10);
+                        if (!g->vhi) g->vhi = 127;
+                    } else if (RIFF_EST(f, "wsmp")) propre = f;
+                    else if (RIFF_EST(f, "wlnk") && f.n >= 12) {
+                        uint32_t canal = riff_u32(f.p + 4), idx = riff_u32(f.p + 8), cb = riff_u32(table.p);
+                        if (canal == 1 || canal == 2) g->sortie = (int)canal;
+                        if (cb + 4 * idx + 4 <= table.n)
+                            for (int i = 0; i < q->nw; i++) if (debut[i] == riff_u32(table.p + cb + 4 * idx)) g->wave_dlid = (uint32_t)i;
+                    } else if (RIFF_EST(f, "lart") || RIFF_EST(f, "lar2")) lire_art(&f, g);
+                }
+                if (g->wave_dlid < (uint32_t)q->nw) h = propre.p ? propre : wsmp[g->wave_dlid];
+                else h = propre;
+                g->gain = 1.0f; g->unity = 60;
+                if (h.p) lire_wsmp(&h, g);
+            }
+        }
+    }
+    /* un « gauche » sans « droite » sur la même note est un son mono ordinaire */
+    for (int i = 0; i < q->ni; i++)
+        for (int a = 0; a < q->in[i].nreg; a++) {
+            SRegion *g = &q->in[i].reg[a];
+            int paire = 0;
+            for (int z = 0; z < q->in[i].nreg; z++)
+                paire |= q->in[i].reg[z].sortie == 3 - g->sortie && q->in[i].reg[z].klo == g->klo;
+            if (g->sortie && !paire) g->sortie = 0;
+        }
+    free(debut); free(wsmp);
+    LOGB("  synthé : banque DLS de %d instrument(s) et %d échantillon(s), %u Ko", q->ni, q->nw, octets / 1024);
+    return q;
+}
+
+void synth_note(SynthBanque *b, uint32_t patch, int note, int vel, int volume, int pan, int32_t duree, int32_t retard,
+                uint32_t proprio, int voie) {
+    st_notes++;
+    SInst *in = NULL;
+    for (int i = 0; i < b->ni && !in; i++) if (((b->in[i].patch ^ patch) & 0x7FFFFFFFu) == 0) in = &b->in[i];
+    if (!in) { st_noinst++; return; }
+    for (int k = 0; k < in->nreg; k++) {
+        const SRegion *g = &in->reg[k];
+        if (note < g->klo || note > g->khi || vel < g->vlo || vel > g->vhi || g->wave_dlid >= (uint32_t)b->nw) continue;
+        SWave *w = &b->w[g->wave_dlid];
+        if (!w->frames) continue;
+        Voice *v = alloc_voice();
+        start_voice(v, g, w, note, vel, duree > 0 ? duree : 1);
+        v->proprio = proprio;
+        v->voie = voie;
+        v->retard = retard;
+        float cv = (float)volume / 127.0f, th = (float)(pan > 127 ? 127 : pan) / 127.0f * 1.5707963f;
+        float gn = v->vgain * cv * cv;
+        v->gg = g->sortie == 2 ? 0.0f : g->sortie == 1 ? gn : gn * cosf(th);
+        v->gd = g->sortie == 1 ? 0.0f : g->sortie == 2 ? gn : gn * sinf(th);
+        if (g->coupure > 20.0f && g->coupure < 0.45f * (float)s_out_rate && w->channels == 1) {   /* passe-bas du 2e ordre */
+            float o = 6.2831853f * g->coupure / (float)s_out_rate, al = sinf(o) / (2.0f * g->resonance), co = cosf(o), a0 = 1.0f + al;
+            v->filtre = 1;
+            v->b0 = v->b2 = (1.0f - co) / 2.0f / a0; v->b1 = (1.0f - co) / a0;
+            v->a1 = -2.0f * co / a0; v->a2 = (1.0f - al) / a0;
+        }
+    }
+    count_voices();
+}
+void synth_relacher(uint32_t proprio) {
+    for (int i = 0; i < MAX_VOICES; i++) {
+        Voice *v = &s_voice[i];
+        if (!v->on || v->proprio != proprio) continue;
+        if (v->retard > 0) v->on = 0; else release_voice(v);
+    }
+}
+void synth_volume(int voie, float gain) { s_voie[voie] = gain; }
+
 /* ===================== Mixage ===================== */
 
 static inline void read_wave(const SWave *w, uint32_t f, float *l, float *r) {
@@ -690,20 +895,28 @@ static inline void read_wave(const SWave *w, uint32_t f, float *l, float *r) {
 void host_dmsynth_mix(float *acc, int frames, int out_rate) {
     host_lock_enter(s_lock);
     s_out_rate = out_rate;
+    host_dmotifs_avance(frames, out_rate);
     for (int i = 0; i < MAX_VOICES; i++) {
         Voice *v = &s_voice[i];
         if (!v->on) continue;
         const SWave *w = v->w;
-        Chan *c = chan(v->pch);
+        int k0 = 0;
+        if (v->retard > 0) {
+            k0 = v->retard < frames ? v->retard : frames;
+            v->retard -= k0;
+            if (k0 == frames) continue;
+        }
+        Chan *c = v->proprio ? &s_chan_neutre : chan(v->pch);
         float cents = v->cents + (float)c->bend / 8192.0f * c->bend_range * 100.0f;
         double step = (double)w->rate / (double)out_rate * pow(2.0, cents / 1200.0);
         float cv = c->vol / 127.0f, ce = c->expr / 127.0f;
         float th = (c->pan > 127 ? 127 : c->pan) / 127.0f * 1.5707963f;
         float g = v->vgain * cv * cv * ce * ce;
         float gl = g * cosf(th), gr = g * sinf(th);
+        if (v->proprio) { gl = v->gg * s_voie[v->voie]; gr = v->gd * s_voie[v->voie]; }
         double pos = v->pos;
         uint32_t nf = w->frames;
-        for (int k = 0; k < frames; k++) {
+        for (int k = k0; k < frames; k++) {
             if (v->off_in > 0 && --v->off_in == 0) {
                 if (c->pedal >= 64) v->held = 1; else v->stage = ST_RELEASE;
             }
@@ -731,8 +944,16 @@ void host_dmsynth_mix(float *acc, int frames, int out_rate) {
             float t = (float)(pos - f0), l0, r0, l1, r1;
             read_wave(w, f0, &l0, &r0);
             read_wave(w, f1, &l1, &r1);
-            acc[2 * k] += (l0 + (l1 - l0) * t) * gl * v->amp;
-            acc[2 * k + 1] += (r0 + (r1 - r0) * t) * gr * v->amp;
+            l0 += (l1 - l0) * t;
+            r0 += (r1 - r0) * t;
+            if (v->filtre) {                                        /* échantillons mono seulement */
+                float y = v->b0 * l0 + v->z1;
+                v->z1 = v->b1 * l0 - v->a1 * y + v->z2;
+                v->z2 = v->b2 * l0 - v->a2 * y;
+                l0 = r0 = y;
+            }
+            acc[2 * k] += l0 * gl * v->amp;
+            acc[2 * k + 1] += r0 * gr * v->amp;
             pos += step;
             if (looping) {
                 while (pos >= v->le) pos -= (double)(v->le - v->ls);

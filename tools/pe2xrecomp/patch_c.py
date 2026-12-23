@@ -145,11 +145,11 @@ PATCHES = [
 LABEL = re.compile(r"^loc_[0-9A-F]{8}: ;$")
 
 
-def apply(split_dir: pathlib.Path) -> int:
+def apply(split_dir: pathlib.Path, patches=PATCHES) -> int:
     files = sorted(split_dir.glob("part_*.c"))
     cache = {}
     done = 0
-    for func, label, old, new in PATCHES:
+    for func, label, old, new in patches:
         target = None
         for f in files:
             text = cache.get(f) or f.read_text(encoding="utf-8")

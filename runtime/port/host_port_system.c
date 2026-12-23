@@ -15,8 +15,8 @@
 
 /* ===================== Registre ===================== */
 
-#define KEY_PES5   0x00300001u
-#define KEY_PES5_V 0x00300002u     /* sous-clé « 1.0 » : vide */
+#define KEY_JEU   0x00300001u
+#define KEY_JEU_V 0x00300002u     /* sous-clé « 1.0 » : vide */
 #define REG_SZ_ 1u
 #define REG_DWORD_ 4u
 #define ERROR_MORE_DATA_ 234u
@@ -59,9 +59,9 @@ static void load_registry_file(void) {
 }
 
 static uint32_t open_key(uint32_t root, const char *sub) {
-    if (root == KEY_PES5) return strcasecmp(sub, "1.0") == 0 ? KEY_PES5_V : (*sub ? 0 : KEY_PES5);
-    if (strcasecmp(sub, "SOFTWARE\\KONAMIPES5\\PES5") == 0) return KEY_PES5;
-    if (strcasecmp(sub, "SOFTWARE\\KONAMIPES5\\PES5\\1.0") == 0) return KEY_PES5_V;
+    if (root == KEY_JEU) return strcasecmp(sub, "1.0") == 0 ? KEY_JEU_V : (*sub ? 0 : KEY_JEU);
+    if (strcasecmp(sub, JEU_CLE_REGISTRE) == 0) return KEY_JEU;
+    if (strcasecmp(sub, JEU_CLE_REGISTRE "\\1.0") == 0) return KEY_JEU_V;
     return 0;
 }
 
@@ -81,7 +81,7 @@ static void w_RegOpenKeyA(void) {
 static void w_RegCreateKeyExA(void) {
     const char *sub = ARG(1) ? S(ARG(1)) : "";
     uint32_t k = open_key(ARG(0), sub);
-    if (!k) k = KEY_PES5_V;                                     /* clé inconnue : une clé vide */
+    if (!k) k = KEY_JEU_V;                                     /* clé inconnue : une clé vide */
     MEM32(ARG(7)) = k;
     if (ARG(8)) MEM32(ARG(8)) = 2;                              /* REG_OPENED_EXISTING_KEY */
     host_log("  RegCreateKeyExA(\"%s\") -> clé simulée", sub);
@@ -91,7 +91,7 @@ static void w_RegQueryValueExA(void) {
     uint32_t key = ARG(0), ptype = ARG(3), data = ARG(4), psize = ARG(5);
     const char *name = ARG(1) ? S(ARG(1)) : "";
     int i = -1;
-    if (key == KEY_PES5)
+    if (key == KEY_JEU)
         for (int k = 0; k < s_nval; k++) if (strcasecmp(s_val[k].name, name) == 0) { i = k; break; }
     if (i < 0) {
         host_log("  RegQueryValueExA(\"%s\") -> absente", name);

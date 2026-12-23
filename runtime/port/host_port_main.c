@@ -10,7 +10,7 @@
 #include "host_pad.h"
 
 void xbe_entry_point(void);
-void sub_00401010(void);   /* le vrai WinMain traduit */
+void JEU_WINMAIN(void);   /* le vrai WinMain traduit */
 void host_port_system_init(void);
 void host_port_settings_prepare(void);
 void host_dispatch_build(void);
@@ -25,7 +25,7 @@ void host_port_profile_start(void);
 static void load_image(void) {
     const char *path = host_os_exe_file();
     intptr_t f = host_os_open(path, HOST_OPEN_READ);
-    if (f < 0) host_fatal("impossible d'ouvrir %s (y copier la copie de référence de PES5.exe)", path);
+    if (f < 0) host_fatal("impossible d'ouvrir %s (y copier la copie de référence de " JEU_EXE ")", path);
     int64_t size = host_os_seek(f, 0, SEEK_END);
     host_os_seek(f, 0, SEEK_SET);
     unsigned char *raw = malloc((size_t)size);
@@ -87,7 +87,7 @@ void host_winmain_hook(void) {
         host_os_exit(0);
     }
     host_log("Entrée dans le vrai WinMain traduit...");
-    sub_00401010();
+    JEU_WINMAIN();
 }
 
 static void game_main(void) {
@@ -156,7 +156,7 @@ static void bench_tls(void) {
 }
 
 int host_port_main(void) {
-    host_log("PES 5, couche portable sur %s : runtime du %s %s", PLATFORM, __DATE__, __TIME__);
+    host_log(JEU_TITRE ", couche portable sur %s : runtime du %s %s", PLATFORM, __DATE__, __TIME__);
     check_tls();
     bench_tls();
     void *mem = host_os_alloc_guest(GUEST_SPAN);

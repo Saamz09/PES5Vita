@@ -23,6 +23,7 @@ Les fonctions où une instruction tient sur plusieurs lignes sans accolades (if 
 ligne seule…) restent telles quelles. Une fonction déjà réécrite est reconnue (_r_eax).
 """
 import os
+import multiprocessing
 import pathlib
 import re
 import sys
@@ -114,24 +115,35 @@ def transform_function(body, stats):
     return '\n'.join(out)
 
 
-def apply(split_dir):
+def traiter(f):
+    """Un lot : renvoie (nom, fonctions réécrites, compteurs)."""
     stats = {'fonctions': 0, 'déjà': 0, 'fonctions laissées': 0, 'lignes locales': 0, 'lignes globales': 0}
-    for f in sorted(split_dir.glob('part_*.c')):
-        text = f.read_text(encoding='utf-8')
-        changed = [0]
+    text = f.read_text(encoding='utf-8')
+    changed = [0]
 
-        def repl(m):
-            new = transform_function(m.group(2), stats)
-            if new is None:
-                return m.group(0)
-            changed[0] += 1
-            return f'void {m.group(1)}(void)\n{{\n{new}}}'
+    def repl(m):
+        new = transform_function(m.group(2), stats)
+        if new is None:
+            return m.group(0)
+        changed[0] += 1
+        return f'void {m.group(1)}(void)\n{{\n{new}}}'
 
-        new_text = FUNC.sub(repl, text)
-        if changed[0]:
-            f.write_text(new_text, encoding='utf-8', newline='\n')
-            print(f'  {f.name} : {changed[0]} fonction(s)', flush=True)
-    print(', '.join(f'{k} {v}' for k, v in stats.items()))
+    new_text = FUNC.sub(repl, text)
+    if changed[0]:
+        f.write_text(new_text, encoding='utf-8', newline='\n')
+    return f.name, changed[0], stats
+
+
+def apply(split_dir):
+    total = {}
+    # Les lots sont indépendants : un processus par cœur (12 au plus, comme les compilations).
+    with multiprocessing.Pool(min(12, os.cpu_count() or 1)) as pool:
+        for name, n, stats in pool.imap(traiter, sorted(split_dir.glob('part_*.c'))):
+            if n:
+                print(f'  {name} : {n} fonction(s)', flush=True)
+            for k, v in stats.items():
+                total[k] = total.get(k, 0) + v
+    print(', '.join(f'{k} {v}' for k, v in total.items()))
     return 0
 
 

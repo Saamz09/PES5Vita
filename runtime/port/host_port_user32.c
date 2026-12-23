@@ -257,6 +257,7 @@ static void w_ScreenToClient(void) {
     STDCALL_RET(2, PORT_TRUE);
 }
 static void w_GetCursorPos(void) { MEM32(ARG(0)) = 0; MEM32(ARG(0) + 4) = 0; STDCALL_RET(1, PORT_TRUE); }
+static void w_SetCursorPos(void) { STDCALL_RET(2, PORT_TRUE); }
 static void w_WindowFromPoint(void) { STDCALL_RET(2, s_main_hwnd); }
 static void w_SetCursor(void) { STDCALL_RET(1, 0); }
 static int32_t s_cursor_count;
@@ -295,6 +296,19 @@ static void w_PeekMessageA(void) {
     }
     host_lock_leave(s_lock);
     STDCALL_RET(5, PORT_FALSE);
+}
+/* Attend un message (PES3 : seulement après un échec de son démarrage). */
+static void w_GetMessageA(void) {
+    uint32_t m = ARG(0), hwnd = ARG(1), lo = ARG(2), hi = ARG(3), sp = g_esp;
+    for (;;) {
+        g_esp -= 24u;                                           /* PeekMessageA(m, hwnd, lo, hi, PM_REMOVE) */
+        MEM32(g_esp + 4) = m; MEM32(g_esp + 8) = hwnd; MEM32(g_esp + 12) = lo; MEM32(g_esp + 16) = hi; MEM32(g_esp + 20) = 1;
+        w_PeekMessageA();
+        g_esp = sp;
+        if (g_eax) break;
+        host_os_sleep_ms(1);
+    }
+    STDCALL_RET(4, MEM32(m + 4) != 0x0012);                     /* faux sur WM_QUIT */
 }
 static void w_TranslateMessage(void) { STDCALL_RET(1, PORT_FALSE); }
 static void w_DispatchMessageA(void) {
@@ -346,6 +360,16 @@ static void w_GetDeviceCaps(void) {
     }
     STDCALL_RET(2, 0);
 }
+/* Images en GDI (PES3 : aperçu des photos importées) et saisie asiatique : refusées, le jeu
+ * vérifie chaque résultat. */
+static void w_CreateCompatibleDC(void) { STDCALL_RET(1, 0); }
+static void w_CreateDIBSection(void) { if (ARG(3)) MEM32(ARG(3)) = 0; STDCALL_RET(6, 0); }
+static void w_SelectObject(void) { STDCALL_RET(2, 0); }
+static void w_DeleteObject(void) { STDCALL_RET(1, PORT_FALSE); }
+static void w_DeleteDC(void) { STDCALL_RET(1, PORT_FALSE); }
+static void w_StretchDIBits(void) { STDCALL_RET(13, 0); }
+static void w_ImmGetContext(void) { STDCALL_RET(1, 0); }
+static void w_ImmAssociateContext(void) { STDCALL_RET(2, 0); }
 /* Modes annoncés au jeu (les mêmes que Direct3D, host_port_d3d8.c). */
 static const uint16_t MODES[][2] = { {640, 480}, {800, 600}, {960, 544}, {1024, 768} };
 static void w_EnumDisplaySettingsA(void) {
@@ -436,6 +460,8 @@ const HostShim host_port_user32_shims[] = {
     E(GetDC), E(ReleaseDC), E(GetDeviceCaps), E(EnumDisplaySettingsA), E(GetSystemMetrics),
     E(SystemParametersInfoA), E(RegisterHotKey), E(UnregisterHotKey), E(RegisterDeviceNotificationA),
     E(UnregisterDeviceNotification), E(MessageBoxA), E(SetRect), E(wsprintfA),
+    E(GetMessageA), E(SetCursorPos), E(CreateCompatibleDC), E(CreateDIBSection), E(SelectObject), E(DeleteObject),
+    E(DeleteDC), E(StretchDIBits), E(ImmGetContext), E(ImmAssociateContext),
 };
 #undef E
 const size_t host_port_user32_shim_count = sizeof host_port_user32_shims / sizeof host_port_user32_shims[0];

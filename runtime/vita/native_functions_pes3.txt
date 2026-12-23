@@ -1,0 +1,22 @@
+# Fonctions de PES3 remplacées par une version écrite à la main (runtime/common/host_native.c).
+# Adresse x86, puis rôle. Vérifiées contre leur traduction par PES5_NATIVE_TEST=1 (PC).
+0043BE30 _ftol2 : st(0) tronqué vers zéro dans edx:eax
+00444791 floor
+004070B0 D3DXMatrixMultiply (version SSE)
+00406DB0 D3DXVec3TransformNormal (version SSE)
+004081C0 D3DXQuaternionMultiply (version SSE)
+00406E60 D3DXVec3Transform (version SSE : vecteur à 3 composantes, sortie à 4)
+004034F5 relais de d3dx8 vers D3DXMatrixMultiply (table 0x8E8144)
+00404783 relais de d3dx8 vers D3DXQuaternionMultiply (table 0x8E8184)
+00402F09 relais de d3dx8 vers D3DXVec3TransformNormal (table 0x8E8150)
+00402EE3 relais de d3dx8 vers D3DXVec3Transform (table 0x8E813C)
+0041FDC0 conversion d'une texture 8 bits à palette en 32 bits (la palette reste préparée par sub_0041F400)
+00407000 D3DXVec4Transform (version SSE)
+0040336C relais de d3dx8 vers D3DXVec4Transform (table 0x8E8140)
+0043D330 __allmul : multiplication 64 bits
+0045F660 puissance entière 64 bits (10^n des rapports arrondis à n décimales, sub_004661A0…)
+008569A0 __aulldiv : division 64 bits non signée
+004481C0 __aulldvrm : division 64 bits non signée avec reste
+0041F400 palette de 256 couleurs : ordre PS2, rouge et bleu échangés, alpha doublé
+0041FFA0 conversion d'une texture à 16 couleurs en 32 bits
+00416EB0 test de visibilité d'une boîte (moteur 3D)

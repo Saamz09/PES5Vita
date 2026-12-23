@@ -119,7 +119,7 @@ void host_log(const char *fmt, ...) {
 
 void host_dump_state(void) {
     log_lock();
-    static char buf[256 + ICALL_TRACE_SIZE * 9];
+    static char buf[256 + ICALL_TRACE_SIZE * 9 + 32 * 9 + 64];
     size_t n = (size_t)snprintf(buf, sizeof buf,
             "  eax=%08X ebx=%08X ecx=%08X edx=%08X esi=%08X edi=%08X esp=%08X ebp=%08X\n"
             "  derniers appels indirects :",
@@ -132,9 +132,39 @@ void host_dump_state(void) {
     if (n < sizeof buf)
         n += (size_t)snprintf(buf + n, sizeof buf - n, "\n  appels indirects au total : %llu\n",
                               (unsigned long long)g_icall_count);
+    /* Adresses de retour encore sur la pile du jeu (« call » juste avant), de la plus proche à
+     * la plus lointaine : quelques anciennes valeurs peuvent s'y mêler. */
+    if (n < sizeof buf && g_esp > 0x10000u && g_esp < 0xF0000000u) {
+        n += (size_t)snprintf(buf + n, sizeof buf - n, "  retours sur la pile :");
+        for (uint32_t sp = g_esp & ~3u, k = 0; sp < (g_esp & ~3u) + 0x1000 && k < 32 && n < sizeof buf; sp += 4) {
+            uint32_t r = MEM32(sp);
+            if (r > 0x401005u && r < 0x01000000u &&
+                (MEM8(r - 5) == 0xE8 || MEM8(r - 6) == 0xFF || MEM8(r - 2) == 0xFF || MEM8(r - 3) == 0xFF)) {
+                n += (size_t)snprintf(buf + n, sizeof buf - n, " %08X", r);
+                k++;
+            }
+        }
+        if (n < sizeof buf) n += (size_t)snprintf(buf + n, sizeof buf - n, "\n");
+    }
     host_os_log_write(buf, n < sizeof buf ? n : sizeof buf - 1);
     host_lock_leave(s_log_lock);
 }
+
+#ifdef RECOMP_ABI_CHECK
+/* Version de diagnostic (DIAG=abi, build_port_pc.sh) : fonction qui n'a pas rendu ebx, esi, edi
+ * ou la pile. Signalée une fois ; les appelants d'une fonction fautive le sont ensuite aussi,
+ * la première de la liste est donc la bonne. Les fonctions de la bibliothèque C qui changent
+ * exprès la pile (_chkstk, __SEH_prolog…) apparaissent au démarrage : sans importance. */
+void recomp_abi_violation_log(uint32_t va, uint32_t ebx0, uint32_t esi0, uint32_t edi0, uint32_t esp0) {
+    static uint32_t vus[256];
+    static int n;
+    for (int i = 0; i < n; i++) if (vus[i] == va) return;
+    if (n == 256) return;
+    vus[n++] = va;
+    host_log("  registres mal rendus par %08X : ebx %08X -> %08X, esi %08X -> %08X, edi %08X -> %08X, esp %08X -> %08X",
+             va, ebx0, g_ebx, esi0, g_esi, edi0, g_edi, esp0, g_esp);
+}
+#endif
 
 void host_fatal(const char *fmt, ...) {
     log_lock();                     /* gardé jusqu'à la fin du programme */
@@ -186,7 +216,7 @@ recomp_func_t recomp_lookup(uint32_t va) {
 }
 
 recomp_func_t recomp_lookup_manual(uint32_t va) {
-    if (va == PES5_WINMAIN_VA) return host_winmain_hook;
+    if (va == JEU_WINMAIN_VA) return host_winmain_hook;
     return NULL;
 }
 

@@ -36,6 +36,7 @@ void      host_os_event_wait(HostEvent *e, uint32_t max_ms);
 /* ---- Temps ---- */
 uint32_t host_os_thread_id(void);
 uint32_t host_os_ticks_ms(void);          /* millisecondes depuis le démarrage */
+void host_os_vite_image(uint32_t image);   /* PC seulement, essais : fin de l'accélération PES5_VITE=n@image */
 uint64_t host_os_perf_counter(void);      /* compteur haute résolution… */
 uint64_t host_os_perf_frequency(void);    /* …et sa fréquence (Hz) */
 void     host_os_sleep_ms(uint32_t ms);

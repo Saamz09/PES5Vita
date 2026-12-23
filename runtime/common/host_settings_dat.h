@@ -19,7 +19,17 @@
 #include "host.h"
 #include "host_pad.h"
 
+/* PES3 : même format sans les trois dernières valeurs, en version 1, dans « option.dat » à côté
+ * de l'exe (sub_0042A6F0 ; valeurs par défaut : sub_0042A0C0 ; somme : sub_00429A60). */
+#if defined(JEU_PES3)
+#define SETTINGS_SIZE 0x2CC
+#define SETTINGS_VERSION 1
+#define SETTINGS_FICHIER JEU_DOSSIER "\\option.dat"
+#else
 #define SETTINGS_SIZE 0x2D8
+#define SETTINGS_VERSION 2
+#define SETTINGS_FICHIER PORT_DOCS_DIR "\\KONAMI\\Pro Evolution Soccer 5\\settings.dat"
+#endif
 #define SETTINGS_ENTRIES 0x0C
 #define SETTINGS_ENTRY_SIZE 0x2C
 #define SETTINGS_NENTRIES 16
@@ -47,16 +57,22 @@ static uint16_t settings_checksum(const uint8_t *d) {
 }
 
 static int settings_valid(const uint8_t *d) {
-    return d[0] == 2 && d[1] == 0 && (d[2] | d[3] << 8) == settings_checksum(d);
+    return d[0] == SETTINGS_VERSION && d[1] == 0 && (d[2] | d[3] << 8) == settings_checksum(d);
 }
 
 /* Réglages par défaut, comme sub_00405BE0. */
 static void settings_defaults(uint8_t *d) {
     memset(d, 0, SETTINGS_SIZE);
-    d[0] = 2;
+    d[0] = SETTINGS_VERSION;
+#if defined(JEU_PES3)
+    d[4] = 0x80; d[5] = 0x02;     /* 640 */
+    d[6] = 0xE0; d[7] = 0x01;     /* 480 */
+    d[8] = 1; d[9] = 7; d[10] = 1;
+#else
     d[4] = 0x20; d[5] = 0x03;     /* 800 */
     d[6] = 0x58; d[7] = 0x02;     /* 600 */
     d[8] = 1; d[9] = 8; d[10] = 1;
+#endif
     for (int e = 0; e < SETTINGS_NENTRIES; e++) {
         uint8_t *en = d + SETTINGS_ENTRIES + e * SETTINGS_ENTRY_SIZE;
         en[0] = 0xFF;
@@ -66,7 +82,9 @@ static void settings_defaults(uint8_t *d) {
     kb[0] = 0;
     memcpy(kb + 4, SETTINGS_GUID_KEYBOARD, 16);
     memcpy(kb + 0x14, SETTINGS_KEYBOARD_MAP, 24);
+#if !defined(JEU_PES3)
     d[0x2CC] = 1; d[0x2D0] = 1; d[0x2D4] = 0x6B; d[0x2D5] = 0x16;
+#endif
 }
 
 static uint8_t *settings_find(uint8_t *d, const uint8_t *guid) {

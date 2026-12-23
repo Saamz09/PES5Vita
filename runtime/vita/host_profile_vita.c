@@ -75,7 +75,7 @@ static void dump(void) {
                                 s_longue ? 100.0 * cum / s_longue : 0.0, s_sorted[i].match,
                                 s_match ? 100.0 * s_sorted[i].match / s_match : 0.0, s_sorted[i].all, name ? name : "");
     }
-    SceUID fd = sceIoOpen("ux0:data/pes5/profil.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
+    SceUID fd = sceIoOpen(JEU_VITA_DATA "/profil.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
     if (fd >= 0) {
         sceIoWrite(fd, s_buf, len);
         sceIoClose(fd);

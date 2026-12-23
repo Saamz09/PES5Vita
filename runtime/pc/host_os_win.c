@@ -7,12 +7,14 @@
  *   PES5_PORT_GAME : dossier des données du jeu (défaut C:\Gxming\Pro Evolution Soccer 5)
  *   sauvegardes et réglages : <dossier de l'exe>\port_save */
 #include "host_os.h"
+#include "jeu.h"
 
 #include <stdlib.h>
 #include <string.h>
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <mmsystem.h>                      /* timeBeginPeriod */
 
 /* ---- Verrous ---- */
 struct HostLock { CRITICAL_SECTION cs; };
@@ -57,10 +59,34 @@ void host_os_event_wait(HostEvent *e, uint32_t max_ms) { WaitForSingleObject(e->
 
 /* ---- Temps ---- */
 uint32_t host_os_thread_id(void) { return GetCurrentThreadId(); }
-uint32_t host_os_ticks_ms(void) { return GetTickCount(); }
-uint64_t host_os_perf_counter(void) { LARGE_INTEGER v; QueryPerformanceCounter(&v); return (uint64_t)v.QuadPart; }
+/* PES5_VITE=n[@image] : l'horloge du jeu avance n fois plus vite, pour raccourcir les essais
+ * scriptés (le jeu règle son rythme dessus ; le son, lui, garde sa vitesse). Avec @image, elle
+ * reprend sa vitesse normale à cette image, sans saut. */
+typedef struct { uint32_t n; uint64_t ms, qpc; } Vite;      /* heure du jeu = heure réelle * n + décalage */
+static uint32_t s_vite_fin;
+static const Vite *volatile s_vite;
+static const Vite *vite(void) {
+    static Vite v = {1, 0, 0};
+    if (!s_vite) {
+        const char *e = getenv("PES5_VITE"), *at = e ? strchr(e, '@') : NULL;
+        if (e && atoi(e) > 1) { v.n = (uint32_t)atoi(e); timeBeginPeriod(1); }
+        if (at) s_vite_fin = (uint32_t)strtoul(at + 1, NULL, 10);
+        s_vite = &v;
+    }
+    return s_vite;
+}
+void host_os_vite_image(uint32_t image) {
+    static Vite v = {1, 0, 0};
+    const Vite *a = vite();
+    if (!s_vite_fin || image != s_vite_fin || a->n == 1) return;
+    LARGE_INTEGER q; QueryPerformanceCounter(&q);
+    v.ms = GetTickCount64() * (a->n - 1); v.qpc = (uint64_t)q.QuadPart * (a->n - 1);
+    s_vite = &v;
+}
+uint32_t host_os_ticks_ms(void) { const Vite *v = vite(); return (uint32_t)(GetTickCount64() * v->n + v->ms); }
+uint64_t host_os_perf_counter(void) { const Vite *v = vite(); LARGE_INTEGER q; QueryPerformanceCounter(&q); return (uint64_t)q.QuadPart * v->n + v->qpc; }
 uint64_t host_os_perf_frequency(void) { LARGE_INTEGER v; QueryPerformanceFrequency(&v); return (uint64_t)v.QuadPart; }
-void host_os_sleep_ms(uint32_t ms) { Sleep(ms); }
+void host_os_sleep_ms(uint32_t ms) { uint32_t n = vite()->n; Sleep(ms && ms != INFINITE ? (ms + n - 1) / n : ms); }
 uint64_t host_os_filetime_now(void) {
     FILETIME ft;
     GetSystemTimeAsFileTime(&ft);
@@ -141,11 +167,11 @@ void host_os_thread_info(uint32_t tid, char *out, size_t size, uint64_t *cpu_us)
 
 const char *host_os_exe_file(void) {
     const char *e = getenv("PES5_PORT_EXE");
-    return e ? e : "game\\PES5.exe";
+    return e ? e : JEU_PC_EXE;
 }
 const char *host_os_game_dir(void) {
     const char *e = getenv("PES5_PORT_GAME");
-    return e ? e : "C:\\Gxming\\Pro Evolution Soccer 5";
+    return e ? e : JEU_PC_DONNEES;
 }
 const char *host_os_save_dir(void) {
     static char dir[MAX_PATH];

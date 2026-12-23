@@ -1,0 +1,5 @@
+# Faux débuts de fonction (faux_debuts.py) : adresse, instruction coupée, vraie fonction
+006DFB75  # au milieu de 006DFB72, dans 006DFAA0
+0086123E  # au milieu de 0086123A, dans 008611B0
+00670010  # au milieu de 0067000E, dans 0066FCF0
+0056C3B6  # table de saut de la fonction précédente, avant 0056C3D0

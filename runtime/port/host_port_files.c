@@ -61,7 +61,12 @@ void host_port_map_path(const char *win, char *host, size_t size) {
     const char *rest;
     if (prefix_ci(abs, PORT_GAME_DIR)) {
         rest = abs + strlen(PORT_GAME_DIR);
-        snprintf(host, size, "%s%s", host_os_game_dir(), rest);
+#if defined(JEU_ECRIT_CHEZ_LUI)
+        const char *racine = !*rest || prefix_ci(rest, "\\dat") ? host_os_game_dir() : host_os_save_dir();
+#else
+        const char *racine = host_os_game_dir();
+#endif
+        snprintf(host, size, "%s%s", racine, rest);
     } else if (prefix_ci(abs, PORT_DOCS_DIR)) {
         rest = abs + strlen(PORT_DOCS_DIR);
         snprintf(host, size, "%s%s", host_os_save_dir(), rest);

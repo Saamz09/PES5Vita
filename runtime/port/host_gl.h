@@ -79,6 +79,10 @@ typedef ptrdiff_t GLintptr;
     X(void, glGenFramebuffers, (GLsizei, GLuint *)) \
     X(void, glDeleteFramebuffers, (GLsizei, const GLuint *)) \
     X(void, glBindFramebuffer, (GLenum, GLuint)) \
+    X(void, glGenQueries, (GLsizei, GLuint *)) \
+    X(void, glBeginQuery, (GLenum, GLuint)) \
+    X(void, glEndQuery, (GLenum)) \
+    X(void, glGetQueryObjectuiv, (GLuint, GLenum, GLuint *)) \
     X(void, glFramebufferTexture2D, (GLenum, GLenum, GLenum, GLuint, GLint)) \
     X(GLenum, glCheckFramebufferStatus, (GLenum)) \
     X(void, glGenRenderbuffers, (GLsizei, GLuint *)) \
@@ -122,6 +126,10 @@ HOST_GL_FUNCS(HOST_GL_DECL)
 #define glGenFramebuffers host_glGenFramebuffers
 #define glDeleteFramebuffers host_glDeleteFramebuffers
 #define glBindFramebuffer host_glBindFramebuffer
+#define glGenQueries host_glGenQueries
+#define glBeginQuery host_glBeginQuery
+#define glEndQuery host_glEndQuery
+#define glGetQueryObjectuiv host_glGetQueryObjectuiv
 #define glFramebufferTexture2D host_glFramebufferTexture2D
 #define glCheckFramebufferStatus host_glCheckFramebufferStatus
 #define glGenRenderbuffers host_glGenRenderbuffers

@@ -220,7 +220,7 @@ static void dv_Unacquire(void) { STDCALL_RET(1, DI_OK); }
 /* Touches scriptées pour les essais automatiques : PES5_KEYS="400:DOWN,500:RETURN:10,..."
  * (image de début : touche [: nombre d'images, 6 par défaut]). L'image = compteur de Present. */
 typedef struct { uint32_t frame, dik, len; } ScriptKey;
-static ScriptKey s_script[64];
+static ScriptKey s_script[1024];
 static int s_nscript = -1;
 
 static uint32_t dik_from_name(const char *n) {
@@ -238,7 +238,7 @@ static void load_script(void) {
     s_nscript = 0;
     const char *env = getenv("PES5_KEYS");
     if (!env) return;
-    for (const char *p = env; *p && s_nscript < 64;) {
+    for (const char *p = env; *p && s_nscript < (int)(sizeof s_script / sizeof s_script[0]);) {
         char item[64];
         size_t n = strcspn(p, ",");
         snprintf(item, sizeof item, "%.*s", (int)(n < 63 ? n : 63), p);

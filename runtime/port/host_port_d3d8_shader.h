@@ -21,6 +21,7 @@ typedef struct {
     HvsAttr attr[HVS_MAX_ATTR];     /* par registre d'entrée v0..v15 */
     int nconst;                     /* taille du tableau c[] du programme */
     int writes_d1;                  /* le shader écrit oD1 (couleur spéculaire) */
+    int writes_fog;                 /* le shader écrit oFog ; sinon, pas de brouillard */
     int ndecl;                      /* constantes données par la déclaration */
     struct { uint16_t reg; float v[4]; } decl[HVS_NCONST];
 } HvsInfo;
@@ -38,6 +39,7 @@ typedef struct {
     uint8_t nstages, atest /* fonction D3DCMP, 0 : aucun test */, fog, spec;
 } HfsKey;
 
-void hfs_generate(const HfsKey *key, char *src, size_t size);
+/* precision : Vita seulement, voir la définition. */
+void hfs_generate(const HfsKey *key, int precision, char *src, size_t size);
 
 #endif

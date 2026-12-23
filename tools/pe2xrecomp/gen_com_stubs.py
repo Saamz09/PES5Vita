@@ -17,7 +17,8 @@ import sys
 SETS = {
     # DirectMusic et DirectSound 3D (runtime PC, host_dmusic.c / host_dmsynth.c)
     "dmusic": {
-        "dmusici.h": ["IDirectMusicLoader8", "IDirectMusicPerformance8", "IDirectMusicAudioPath", "IDirectMusicGraph"],
+        "dmusici.h": ["IDirectMusicLoader8", "IDirectMusicPerformance8", "IDirectMusicAudioPath", "IDirectMusicGraph",
+                      "IDirectMusicSegment8", "IDirectMusicSegmentState8", "IDirectMusicStyle8"],
         "dmusicc.h": ["IDirectMusicPort", "IDirectMusicPortDownload", "IDirectMusicDownload"],
         "dsound.h": ["IDirectSound3DListener", "IDirectSound3DBuffer"],
     },

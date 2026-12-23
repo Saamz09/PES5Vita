@@ -1,5 +1,27 @@
 # Changelog
 
+## Next version
+
+- Pro Evolution Soccer 3 (PC, 2003), as a second game: the same tools and runtime now build either game, chosen with
+  `JEU=pes3` (`JEU=pes5` is the default). It runs in 16:9 on PC and on the Vita. When the display falls behind, it
+  skips frames in every quality setting, instead of slowing the whole match down. This is experimental: it was made
+  and tried with a single `PES3.exe`, and `construire.sh` still builds PES 5 only. See `docs/pes3.md` (in French).
+- Pixel shaders compute in 16-bit precision on the Vita, for both games, to relieve the graphics chip; they fall back
+  to 32-bit if the console's compiler refuses them. The shaders are compiled again at the first launch.
+- Shorter pixel shaders for both games: color and alpha are computed together, values are only clamped when they can
+  leave 0–1, and the fog's color is added per vertex. The picture is the same, within one step out of 255 on a few
+  pixels. PES 3's pitch layers no longer use the alpha test, which only rejected invisible pixels there. In a PES 3
+  match on the Vita, the graphics chip went from 16.9 to 10.5 ms per frame, and the display from 46 to 57 fps (median).
+- Faster texture uploads on the Vita: the small blurred copy kept for the sides of 16:9 still pictures no longer costs
+  several divisions per pixel.
+- An empty `mesure_gpu.txt` in the data folder adds the graphics chip's time per frame to the Vita's log, comparing
+  several settings within the same match. On PC, `PES5_BILAN=frame,frame` lists what fills the screen in these frames,
+  and `PES5_COMPARE=n` draws one frame in 50 both with and without setting n, and logs the difference.
+- DirectMusic styles, motifs and segments, with complete DLS instruments, which PES 3 uses for its menu, match and
+  crowd sounds.
+- `PES5_VITE=n` speeds up the game clock in the PC version, to reach a match sooner when testing; `PES5_VITE=n@frame`
+  goes back to normal speed at that frame.
+
 ## v1.1 (15 December 2026)
 
 - 16:9 on the Vita's whole screen, at 960×544. Matches show more of the pitch on both sides without stretching

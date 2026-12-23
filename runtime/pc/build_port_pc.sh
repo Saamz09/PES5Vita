@@ -3,20 +3,37 @@
 # la couche Windows portable de la Vita (runtime/port), avec le plan mémoire de la Vita.
 # Sert à mettre au point la couche portable sur PC avant de l'essayer sur la console.
 # Prérequis : bash runtime/pc/build_pc.sh déjà passé (work/pes5/obj32/part_*.o, entry_hooked.o…).
-# Usage : bash runtime/pc/build_port_pc.sh
+# Usage : bash runtime/pc/build_port_pc.sh            (JEU=pes3 : work/pes3/pes3_port.exe)
+#   DIAG=abi : version de diagnostic à part (<jeu>_port_abi.exe), qui vérifie après chaque appel que la
+#     fonction a rendu ebx, esi, edi et la pile (journal : « registres mal rendus par… »)
+#   REBUILD_GUEST=1 : compile aussi les lots du jeu (PES3 n'a pas d'exe de type pes5_pc.exe)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+source tools/pe2xrecomp/jeu.sh
 
 ZIG="tools/venv/Scripts/python.exe -m ziglang"
-CC="$ZIG cc -target x86-windows-gnu -O1 -std=gnu11 -msse2 -mfpmath=sse -DHOST_LAYOUT_VITA -Wno-date-time"
+CC="$ZIG cc -target x86-windows-gnu -O1 -std=gnu11 -msse2 -mfpmath=sse -DHOST_LAYOUT_VITA -Wno-date-time $JDEF"
 INC="-I runtime/common -I runtime/port -I runtime/pc -I tools/research/xboxrecomp/templates/runtime"
-GUEST=work/pes5/obj32
-OBJ=work/pes5/obj_port
-mkdir -p $OBJ
+GUEST=$W/obj32
+OBJ=$W/obj_port
+if [ "${DIAG:-}" = "abi" ]; then
+  GUEST=${GUEST}_abi; OBJ=${OBJ}_abi; JDEF="$JDEF -DRECOMP_ABI_CHECK"; CC="$CC -DRECOMP_ABI_CHECK"
+fi
+mkdir -p $OBJ $GUEST
+
+if [ "${REBUILD_GUEST:-0}" = "1" ]; then
+  echo "Lots du jeu (parallèle)..."
+  GCC="$ZIG cc -target x86-windows-gnu -O1 -std=gnu11 -msse2 -mfpmath=sse $JDEF"
+  bash tools/pe2xrecomp/compile_lots.sh $W/c/split $GUEST $GCC -w $INC -include $W/gen/missing_decls.h
+  $GCC -c -I runtime/common $W/gen/dispatch_table.c -o $GUEST/dispatch_table.o
+  $GCC -c $W/gen/missing_stubs.c -o $GUEST/missing_stubs.o
+  ENTRY_C=$(grep -l '^void xbe_entry_point(void)$' $W/c/split/part_*.c)
+  $GCC -w $INC -include $W/gen/missing_decls.h -D$WINMAIN=host_winmain_hook -c "$ENTRY_C" -o $GUEST/entry_hooked.o
+fi
 rm -f $OBJ/*.o
 
 echo "Couche portable pour PC..."
-for f in host_runtime host_heap host_native host_dsound host_dmusic host_dmsynth; do
+for f in host_runtime host_heap host_native host_dsound host_dmusic host_dmsynth host_dmotifs; do
   $CC $INC -Wall -Wno-unused-function -c runtime/common/$f.c -o $OBJ/rt_$f.o
 done
 echo "Tables Direct3D 8 (générées)..."
@@ -32,8 +49,8 @@ for f in host_os_win host_os_win_gfx host_pad_pc host_port_profile host_audio_pc
 done
 
 echo "Édition de liens..."
-ENTRY=$(basename "$(grep -l '^void xbe_entry_point(void)$' work/pes5/c/split/part_*.c)" .c)
+ENTRY=$(basename "$(grep -l '^void xbe_entry_point(void)$' $W/c/split/part_*.c)" .c)
 GOBJS=$(ls $GUEST/part_*.o | grep -v "${ENTRY}\.o\$")
 $CC $OBJ/rt_*.o $GUEST/entry_hooked.o $GOBJS $GUEST/dispatch_table.o $GUEST/missing_stubs.o \
-    -Wl,--stack,67108864 -lopengl32 -lgdi32 -luser32 -lwinmm -o work/pes5/pes5_port.exe
-ls -la work/pes5/pes5_port.exe
+    -Wl,--stack,67108864 -lopengl32 -lgdi32 -luser32 -lwinmm -o $W/${JEU}_port${DIAG:+_$DIAG}.exe
+ls -la $W/${JEU}_port${DIAG:+_$DIAG}.exe

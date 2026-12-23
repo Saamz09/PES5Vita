@@ -9,6 +9,32 @@
  * Sur PC, PES5_NATIVE_TEST=1 compare ces fonctions à leur traduction, sur des valeurs
  * particulières et aléatoires (host_native_selftest). */
 #include "host.h"
+
+#if defined(JEU_PES3)
+/* PES3 contient les mêmes fonctions de bibliothèque et la même conversion de textures à palette,
+ * à d'autres adresses. Les fonctions portent ici leur adresse dans PES5. */
+#define host_native_0089F498 host_native_0043BE30        /* _ftol2 */
+#define sub_0089F498 sub_0043BE30
+#define host_native_008A6FBD host_native_00444791        /* floor */
+#define sub_008A6FBD sub_00444791
+#define host_native_008C3CE0 host_native_004070B0        /* D3DXMatrixMultiply */
+#define sub_008C3CE0 sub_004070B0
+#define host_native_008C39E0 host_native_00406DB0        /* D3DXVec3TransformNormal */
+#define sub_008C39E0 sub_00406DB0
+#define host_native_008C3A90 host_native_00406E60        /* D3DXVec3Transform */
+#define sub_008C3A90 sub_00406E60
+#define host_native_008C4DF0 host_native_004081C0        /* D3DXQuaternionMultiply */
+#define sub_008C4DF0 sub_004081C0
+#define host_native_0042C360 host_native_0041FDC0        /* texture à palette */
+#define sub_0042C360 sub_0041FDC0
+#define sub_0042B9A0 host_native_0041F400       /* palette de cette conversion */
+#define RETOUR_PALETTE 0x0041FDD8u
+#define SIGNES_QUATERNION 0x00F03100u
+#else
+#define RETOUR_PALETTE 0x0042C378u
+#define SIGNES_QUATERNION 0x03C18100u
+#endif
+
 #include "host_os.h"
 
 #include <math.h>
@@ -165,6 +191,23 @@ void host_native_008C3A90(void) {
     g_esp += 16;
 }
 
+#if defined(JEU_PES3)
+/* D3DXVec4Transform(sortie, v, m) : (x * ligne 0 + y * ligne 1) + (z * ligne 2 + w * ligne 3). */
+void host_native_00407000(void) {
+    uint32_t out = MEM32(g_esp + 4), pv = MEM32(g_esp + 8), pm = MEM32(g_esp + 12);
+    float v[4], m[16], r[4];
+    LOADF(v, pv, 4);
+    LOADF(m, pm, 16);
+    for (int j = 0; j < 4; j++) {
+        float x = v[0] * m[j], y = v[1] * m[4 + j], z = v[2] * m[8 + j], w = v[3] * m[12 + j];
+        r[j] = (x + y) + (z + w);
+    }
+    STOREF(out, r, 4);
+    g_eax = out;
+    g_esp += 16;
+}
+#endif
+
 /* D3DXQuaternionMultiply(sortie, q1, q2) : masques de signe lus dans la mémoire du jeu,
  * comme le fait la version SSE. */
 void host_native_008C4DF0(void) {
@@ -173,7 +216,7 @@ void host_native_008C4DF0(void) {
     uint32_t mask[12];
     LOADF(a, pa, 4);
     LOADF(b, pb, 4);
-    memcpy(mask, G2H(0x03C18100u), sizeof mask);   /* 0x03C18100, 0x03C18110, 0x03C18120 */
+    memcpy(mask, G2H(SIGNES_QUATERNION), sizeof mask);   /* trois masques de quatre mots */
     static const int S1[4] = {3, 2, 1, 0}, S2[4] = {2, 3, 0, 1}, S3[4] = {1, 0, 3, 2};
     for (int i = 0; i < 4; i++) {
         float t = b[3] * a[i];
@@ -203,10 +246,61 @@ static void d3dx_jump(uint32_t slot) {
 }
 #define D3DX_RELAY(relay, slot, target_va, target_fn) \
     void host_native_##relay(void) { if (MEM32(slot) == (target_va)) target_fn(); else d3dx_jump(slot); }
+#if defined(JEU_PES3)
+D3DX_RELAY(004034F5, 0x8E8144u, 0x004070B0u, host_native_004070B0)
+D3DX_RELAY(00404783, 0x8E8184u, 0x004081C0u, host_native_004081C0)
+D3DX_RELAY(00402F09, 0x8E8150u, 0x00406DB0u, host_native_00406DB0)
+D3DX_RELAY(00402EE3, 0x8E813Cu, 0x00406E60u, host_native_00406E60)
+D3DX_RELAY(0040336C, 0x8E8140u, 0x00407000u, host_native_00407000)
+#else
 D3DX_RELAY(008B24C3, 0xC3F86Cu, 0x008C3CE0u, host_native_008C3CE0)   /* D3DXMatrixMultiply */
 D3DX_RELAY(008B3757, 0xC3F8ACu, 0x008C4DF0u, host_native_008C4DF0)   /* D3DXQuaternionMultiply */
 D3DX_RELAY(008B1ED7, 0xC3F878u, 0x008C39E0u, host_native_008C39E0)   /* D3DXVec3TransformNormal */
 D3DX_RELAY(008B1EB1, 0xC3F864u, 0x008C3A90u, host_native_008C3A90)   /* D3DXVec3Transform */
+#endif
+
+#if defined(JEU_PES3)
+/* ---- Entiers 64 bits de PES3 ----
+ * Le jeu découpe ses vertex et ses textures à l'aide de rapports arrondis à n décimales, calculés
+ * en 64 bits (sub_004661A0 et ses copies) : la puissance de 10 refaite en boucle et les divisions
+ * de la bibliothèque C faisaient 8 % du code du jeu en match (profil sur PC). Les fonctions de la
+ * bibliothèque retirent leurs quatre mots d'arguments ; celle du jeu est en cdecl. */
+static inline uint64_t arg64(uint32_t a) { return (uint64_t)MEM32(a + 4) << 32 | MEM32(a); }
+static inline void rend64(uint64_t v) { g_eax = (uint32_t)v; g_edx = (uint32_t)(v >> 32); }
+
+/* __allmul : produit modulo 2^64 ; ecx = mot bas du second facteur, comme l'originale. */
+void host_native_0043D330(void) {
+    uint32_t e = g_esp;
+    rend64(arg64(e + 4) * arg64(e + 12));
+    g_ecx = MEM32(e + 12);
+    g_esp = e + 20;
+}
+/* sub_0045F660(base, exposant) : base^exposant modulo 2^64 (l'originale boucle sans fin pour 1). */
+void host_native_0045F660(void) {
+    uint64_t b = arg64(g_esp + 4), n = arg64(g_esp + 12), r = 1;
+    if (n) g_ecx = 0;
+    for (; n; n >>= 1, b *= b) if (n & 1) r *= b;
+    rend64(r);
+    g_esp += 4;
+}
+/* __aulldiv : quotient non signé (diviseur non nul : x86 s'arrêterait sur une exception). */
+void host_native_008569A0(void) {
+    uint32_t e = g_esp;
+    uint64_t a = arg64(e + 4), d = arg64(e + 12);
+    rend64(a >> 32 | d >> 32 ? a / d : (uint32_t)a / (uint32_t)d);
+    g_esp = e + 20;
+}
+/* __aulldvrm : quotient dans edx:eax, reste dans ebx:ecx. */
+void host_native_004481C0(void) {
+    uint32_t e = g_esp;
+    uint64_t a = arg64(e + 4), d = arg64(e + 12);
+    uint64_t q = a >> 32 | d >> 32 ? a / d : (uint32_t)a / (uint32_t)d, r = a - q * d;
+    rend64(q);
+    g_ecx = (uint32_t)r;
+    g_ebx = (uint32_t)(r >> 32);
+    g_esp = e + 20;
+}
+#endif
 
 /* ---- Conversions de textures au chargement (brefs arrêts du match) ----
  * Les textures du jeu sont stockées au format de la PS2 et converties par le thread du jeu
@@ -230,6 +324,7 @@ void host_native_report(void) {
              (double)s_tex_ticks[0] * f, s_tex_appels[1], (double)s_tex_octets[1] / 1024.0, (double)s_tex_ticks[1] * f);
 }
 
+#if defined(JEU_PES5)
 void host_native_0042F740(void) {
     uint64_t t0 = host_os_perf_counter();
     int32_t W = (int32_t)g_esi, H = (int32_t)g_ecx;
@@ -266,6 +361,7 @@ void host_native_0042F740(void) {
     if (bw > 0 && bh > 0 && ng > 0) s_tex_octets[0] += (uint64_t)bw * (uint64_t)bh * 64u * (uint64_t)ng;
     s_tex_ticks[0] += host_os_perf_counter() - t0;
 }
+#endif
 
 /* sub_0042C360 : convertit une texture 8 bits à palette en 32 bits.
  * Pile (cdecl) : rectangle verrouillé {pas, pixels}, source, largeur, lignes, pas de la
@@ -282,7 +378,7 @@ void host_native_0042C360(void) {
     g_esi = MEM32(e + 0x18u);                 /* palette d'origine */
     g_edx = e - 0x400u;                       /* palette convertie, dans la pile */
     g_esp = e - 0x40Cu;
-    MEM32(g_esp) = 0x0042C378u;               /* adresse de retour de l'appel */
+    MEM32(g_esp) = RETOUR_PALETTE;            /* adresse de retour de l'appel */
     sub_0042B9A0();
     uint32_t lr = MEM32(e + 4u), src = MEM32(e + 8u), bits = MEM32(lr + 4u);
     int32_t w = (int32_t)MEM32(e + 0xCu), rows = (int32_t)MEM32(e + 0x10u);
@@ -314,6 +410,210 @@ void host_native_0042C360(void) {
     s_tex_ticks[1] += host_os_perf_counter() - t0;
 }
 
+#if defined(JEU_PES3)
+/* sub_0041F400 : prépare une palette de 256 couleurs (esi : palette d'origine, edx : sortie).
+ * Ordre PS2 des couleurs (table 0x8EBDF0), rouge et bleu échangés, alpha doublé (255 au plus). */
+static inline uint32_t couleur_ps2(uint32_t c) {
+    uint32_t a = c >> 24 << 1;
+    return (a > 255u ? 255u : a) << 24 | (c & 0xFFu) << 16 | (c & 0xFF00u) | (c >> 16 & 0xFFu);
+}
+void host_native_0041F400(void) {
+    uint32_t src[256], dst[256], c = 0;
+    uint8_t ordre[256];
+    memcpy(src, G2H(g_esi), sizeof src);
+    memcpy(ordre, G2H(0x8EBDF0u), sizeof ordre);
+    for (int i = 0; i < 256; i++) { c = src[ordre[i]]; dst[i] = couleur_ps2(c); }
+    memcpy(G2H(g_edx), dst, sizeof dst);
+    g_eax = dst[255];
+    g_ecx = c;                                  /* l'original y laisse la dernière couleur lue */
+    g_edx += 8u + sizeof dst;
+    g_esp += 4u;
+}
+/* sub_0041FFA0 : convertit une texture à 16 couleurs (deux pixels par octet, poids faibles
+ * d'abord) en 32 bits. Mêmes arguments que la conversion à 256 couleurs ; un nombre impair de
+ * pixels est arrondi au nombre pair suivant, comme dans l'original. */
+void host_native_0041FFA0(void) {
+    uint64_t t0 = host_os_perf_counter();
+    uint32_t e = g_esp, pal[16], paire[256][2];
+    uint32_t lr = MEM32(e + 4u), src = MEM32(e + 8u), spitch = MEM32(e + 0x14u), bits = MEM32(lr + 4u);
+    int32_t n = ((int32_t)MEM32(e + 0xCu) + 1) >> 1, rows = (int32_t)MEM32(e + 0x10u);
+    memcpy(pal, G2H(MEM32(e + 0x18u)), sizeof pal);
+    for (int i = 0; i < 16; i++) pal[i] = couleur_ps2(pal[i]);
+    for (int i = 0; i < 256; i++) { paire[i][0] = pal[i & 15]; paire[i][1] = pal[i >> 4]; }
+    for (int32_t y = 0; y < rows; y++) {
+        const uint8_t *p = (const uint8_t *)G2H(src);
+        uint8_t *d = (uint8_t *)G2H(bits);
+        for (int32_t x = 0; x < n; x++) memcpy(d + 8u * (uint32_t)x, paire[p[x]], 8);
+        src += spitch;
+        bits += MEM32(lr);
+    }
+    g_eax = rows > 0 ? 0u : (uint32_t)rows;
+    g_ecx = rows > 0 ? MEM32(lr) : pal[15];
+    g_edx = (uint32_t)n;
+    g_esp = e + 4u;
+    if (rows > 0 && n > 0) s_tex_octets[1] += (uint64_t)n * (uint64_t)rows;
+    s_tex_appels[1]++;
+    s_tex_ticks[1] += host_os_perf_counter() - t0;
+}
+
+/* ---- Noms sur les maillots ----
+ * À chaque joueur qui entre en scène, le jeu écrit son nom sur son maillot, lettre par lettre et
+ * pour chaque taille de la texture (0x50F480) : 40 % du calcul des arrêts de 0,7 s du match (profil du
+ * 22 décembre 2026). patch_c_pes3.py appelle ces deux fonctions à la place des boucles ; sur PC,
+ * PES5_NATIVE_TEST=1 les compare à la traduction sur les vrais noms (host_noms_fin). */
+static inline int32_t moitie(int32_t v) { return v / 2; }           /* cdq ; sub ; sar 1 */
+
+/* sub_00843DB0 : recopie une lettre en la tournant. Chaque pixel de la lettre (16 couleurs, 0 =
+ * vide) passe par la matrice 0xCC7890, puis son alpha est réparti sur les quatre pixels voisins
+ * de l'image 8 bits `dest`. e, b : esp et ebp de la fonction traduite à l'entrée de la boucle. */
+static void lettre_tournee(uint32_t e, uint32_t b, uint8_t *dest) {
+    uint32_t rect = MEM32(b + 0x1Cu);
+    int32_t x0 = SMEM16(rect), y0 = SMEM16(rect + 2u), w = SMEM16(rect + 4u), h = SMEM16(rect + 6u);
+    int32_t dx0 = SMEM16(b + 0xCu), dy0 = SMEM16(b + 0x10u), W = SMEM32(b + 0x14u), H = SMEM32(b + 0x18u);
+    int32_t pas = moitie(SMEM32(e + 0x44u)), w2 = moitie(w), h2 = moitie(h);
+    const uint8_t *tex = (const uint8_t *)G2H(MEM32(e + 0x4Cu));
+    uint8_t alpha[16];
+    float m[16];
+    for (uint32_t i = 0; i < 16; i++) alpha[i] = MEM8(e + 0x90u + 4u * i + 3u);
+    LOADF(m, 0xCC7890u, 16);
+    for (int32_t cy = -h2; cy < h2; cy++) {
+        float yx = (float)cy * m[4], yy = (float)cy * m[5];
+        float zx = 0.0f * m[8] + 1.0f * m[12], zy = 0.0f * m[9] + 1.0f * m[13];
+        int32_t ligne = (y0 + cy + h2) * pas;
+        for (int32_t cx = -w2; cx < w2; cx++) {
+            int32_t col = x0 + w2 + cx;
+            uint8_t o = tex[ligne + moitie(col)];
+            uint32_t idx = col % 2 ? o >> 4 : o & 15u;
+            if (!idx) continue;
+            double a = alpha[idx];
+            float px = ((float)cx * m[0] + yx) + zx, py = ((float)cx * m[1] + yy) + zy;
+            double fx = fast_floor(px), fy = fast_floor(py);
+            int32_t ix = (int32_t)fx, iy = (int32_t)fy;
+            double tx = RECOMP_FP_PC((double)px - fx), ty = RECOMP_FP_PC((double)py - fy);
+            int32_t X0 = dx0 + ix + w2, Y0 = dy0 + iy + h2;
+            for (int j = 0; j < 2; j++) {
+                int32_t Y = Y0 + j;
+                if (Y < 0 || Y >= H) continue;
+                for (int i = 0; i < 2; i++) {
+                    int32_t X = X0 + i;
+                    if (X < 0 || X >= W) continue;
+                    double v = i ? tx : RECOMP_FP_PC(1.0 - tx);
+                    v = RECOMP_FP_PC(v * (j ? ty : RECOMP_FP_PC(1.0 - ty)));
+                    v = RECOMP_FP_PC(v * a);
+                    uint8_t *d = dest + (uint32_t)(Y * W + X);
+                    v = RECOMP_FP_PC(v + (double)*d);
+                    *d = v < 256.0 ? (uint8_t)(int32_t)v : 255u;
+                }
+            }
+        }
+    }
+}
+/* sub_00844120 : range l'image 8 bits (w x h) dans la texture à 16 couleurs, chaque pixel prenant
+ * la première couleur de la palette au moins aussi opaque. e : esp après les quatre « push ». */
+static void image_en_16_couleurs(uint32_t e, uint8_t *dest) {
+    const uint8_t *s = (const uint8_t *)G2H(MEM32(e + 0x64u));
+    int32_t w = SMEM32(e + 0x68u), h = SMEM32(e + 0x6Cu);
+    uint8_t rang[256];
+    for (int v = 0, c = 0; v < 256; v++) {
+        for (c = 0; c < 15 && MEM8(e + 0x1Bu + 4u * (uint32_t)c) < v; c++) {}
+        rang[v] = (uint8_t)c;
+    }
+    for (int32_t y = 0; y < h; y++, s += w) {
+        uint8_t *d = dest + (uint32_t)(moitie(w) * y);
+        int32_t x = 0;
+        for (; x + 1 < w; x += 2) d[x >> 1] = (uint8_t)(rang[s[x]] | rang[s[x + 1]] << 4);
+        if (x < w) d[x >> 1] = (uint8_t)((d[x >> 1] & 0xF0u) | rang[s[x]]);
+    }
+}
+#if defined(__vita__)
+int host_nom_lettre(uint32_t e, uint32_t b) { lettre_tournee(e, b, (uint8_t *)G2H(MEM32(b + 0x24u))); return 1; }
+int host_nom_texture(uint32_t e) { image_en_16_couleurs(e, (uint8_t *)G2H(MEM32(e + 0x5Cu))); return 1; }
+void host_noms_fin(void) {}
+#else
+/* PC : la version native sert aussi ; en test, elle travaille sur une copie, la traduction fait le
+ * vrai dessin, et host_noms_fin compare les deux à la sortie de la boucle. */
+static struct { uint8_t *copie; const uint8_t *vrai; size_t n, place; int nature, appels[2], ecarts; } s_nom;
+static uint8_t *nom_cible(uint32_t va, size_t n, int nature) {
+    static int test = -1;
+    if (test < 0) { const char *v = getenv("PES5_NATIVE_TEST"); test = v && *v == '1'; }
+    s_nom.copie = NULL;
+    if (!test) return (uint8_t *)G2H(va);
+    static uint8_t *tampon;
+    if (n > s_nom.place) { tampon = realloc(tampon, n); s_nom.place = n; }
+    s_nom.copie = tampon; s_nom.vrai = (const uint8_t *)G2H(va); s_nom.n = n; s_nom.nature = nature;
+    memcpy(tampon, s_nom.vrai, n);
+    return tampon;
+}
+int host_nom_lettre(uint32_t e, uint32_t b) {
+    lettre_tournee(e, b, nom_cible(MEM32(b + 0x24u), (size_t)MEM32(b + 0x14u) * MEM32(b + 0x18u), 0));
+    return !s_nom.copie;
+}
+int host_nom_texture(uint32_t e) {
+    image_en_16_couleurs(e, nom_cible(MEM32(e + 0x5Cu), (size_t)(MEM32(e + 0x68u) + 1u) / 2u * MEM32(e + 0x6Cu), 1));
+    return !s_nom.copie;
+}
+void host_noms_fin(void) {
+    if (!s_nom.copie) return;
+    size_t i = 0;
+    while (i < s_nom.n && s_nom.copie[i] == s_nom.vrai[i]) i++;
+    if (i < s_nom.n && s_nom.ecarts++ < 12)
+        host_log("  noms des maillots, %s : écart à l'octet %u sur %u (traduit %02X, natif %02X)",
+                 s_nom.nature ? "texture" : "lettre", (unsigned)i, (unsigned)s_nom.n, s_nom.vrai[i], s_nom.copie[i]);
+    s_nom.copie = NULL;
+    int t = ++s_nom.appels[s_nom.nature];
+    if (s_nom.nature && t % 50 == 0)
+        host_log("Noms des maillots : %d lettres et %d textures comparées, %d écart(s)", s_nom.appels[0], t, s_nom.ecarts);
+}
+#endif
+
+/* ---- Moteur 3D ----
+ * sub_00416EB0 : une boîte est-elle hors champ ? eax : objet, avec les deux coins opposés de la
+ * boîte en +4 et +0x10 (3 flottants chacun) ; argument (cdecl) : sa matrice. Les huit coins passent
+ * par matrice x caméra (sub_00424BA0) puis sont divisés par w ; la boîte est hors champ si tous sont
+ * du même côté d'un des plans x, y ou z = -1 ou 1. 8 % du code du jeu en match (22 décembre 2026). */
+void sub_00424BA0(void);
+void host_native_00416EB0(void) {
+    uint32_t e = g_esp, obj = g_eax;
+    float a[16], c[16], m[16], bo[2][3];
+    g_esp = e - 0x200u;                         /* sous la pile de l'original */
+    MEM32(g_esp) = 0x00416EC6u;                 /* adresse de retour de l'appel */
+    sub_00424BA0();
+    LOADF(c, g_eax, 16);
+    LOADF(a, MEM32(e + 4u), 16);
+#if defined(__ARM_NEON__)
+    if (s_neon < 0) neon_check();
+    if (s_neon) mat_mul_neon(m, a, c); else
+#endif
+    mat_mul_scalar(m, a, c);
+    LOADF(bo[0], obj + 4u, 3);
+    LOADF(bo[1], obj + 0x10u, 3);
+    /* bit i : tous les coins vérifient x <= -1, x >= 1, y <= -1, y >= 1, z <= -1, z >= 1 (ou NaN) */
+    uint32_t hors = 63u;
+    static const uint8_t COIN[8] = {0, 1, 3, 2, 6, 7, 5, 4};        /* ordre de l'original : x, y, z */
+    for (int k = 0; k < 8; k++) {
+        float v[3] = {bo[COIN[k] & 1][0], bo[COIN[k] >> 1 & 1][1], bo[COIN[k] >> 2][2]}, r[4];
+        for (int j = 0; j < 4; j++) r[j] = (v[0] * m[j] + v[1] * m[4 + j]) + (v[2] * m[8 + j] + 1.0f * m[12 + j]);
+        double q = RECOMP_FP_PC(1.0 / (double)r[3]);
+        float inv = (float)q;
+        float x = (float)RECOMP_FP_PC((k ? (double)inv : q) * (double)r[0]);
+        float y = (float)RECOMP_FP_PC((double)inv * (double)r[1]);
+        float z = (float)RECOMP_FP_PC((double)inv * (double)r[2]);
+        if (inv < 0.0f) { x = -x; y = -y; z = -z; }
+        if (x > -1.0f) hors &= ~1u;
+        if (x < 1.0f) hors &= ~2u;
+        if (y > -1.0f) hors &= ~4u;
+        if (y < 1.0f) hors &= ~8u;
+        if (z > -1.0f) hors &= ~16u;
+        if (z < 1.0f) hors &= ~32u;
+    }
+    g_eax = hors != 0;
+    g_ecx = hors & 1u;                          /* comme l'original : verdicts des plans x */
+    g_edx = hors >> 1 & 1u;
+    g_esp = e + 4u;
+}
+#endif /* JEU_PES3 */
+
+#if defined(JEU_PES5)
 /* ---- Moteur 3D : fonctions appelées pour chaque objet ou chaque sprite ----
  * Au profil d'un match en 16/9 (7 décembre 2026), le fil du jeu passe 4 à 5 % de son temps
  * dans chacune ; le 16/9 montre plus d'objets, donc les appelle plus souvent. */
@@ -411,6 +711,8 @@ void host_native_004195F0(void) {
     g_esp = e + 4u;
 }
 
+#endif /* JEU_PES5 */
+
 #if !defined(__vita__)
 void sub_0089F498(void);
 void sub_008A6FBD(void);
@@ -475,6 +777,55 @@ static uint32_t rnd_float_bits(void) {
     return u;
 }
 
+#if defined(JEU_PES3)
+void sub_00407000(void);
+void sub_0043D330(void);
+void sub_0045F660(void);
+void sub_008569A0(void);
+void sub_004481C0(void);
+/* Entiers 64 bits : mêmes registres et mêmes arguments pour les deux versions. ecx n'est pas
+ * comparé après __aulldiv, qui y laisse un calcul intermédiaire. */
+static int test_entiers64(uint32_t e, int *n) {
+    static const struct { const char *nom; void (*guest)(void), (*native)(void); int ecx; } F[4] = {
+        {"__allmul", sub_0043D330, host_native_0043D330, 1}, {"puissance", sub_0045F660, host_native_0045F660, 1},
+        {"__aulldiv", sub_008569A0, host_native_008569A0, 0}, {"__aulldvrm", sub_004481C0, host_native_004481C0, 1}};
+    int bad = 0;
+    for (int it = 0; it < 50000 && bad < 12; it++) {
+        uint32_t in[7], arg[4];
+        for (int k = 0; k < 7; k++) in[k] = rnd32();
+        for (int k = 0; k < 4; k++) arg[k] = rnd32() >> (rnd32() % 4u == 0 ? rnd32() % 32u : 0);
+        if (it % 2) arg[1] = 0;                     /* souvent sur 32 bits, comme dans le jeu */
+        if (it % 3) arg[3] = 0;
+        for (int f = 0; f < 4; f++, (*n)++) {
+            uint32_t w[4] = {arg[0], arg[1], arg[2], arg[3]}, r[2][8];
+            if (f == 1) { w[2] = rnd32() % 24u; w[3] = 0; if (w[2] == 1) w[2] = 2; if (it % 4) { w[0] = 10; w[1] = 0; } }
+            if (f >= 2 && !(w[2] | w[3])) w[2] = 1;
+            for (int k = 0; k < 2; k++) {
+                g_eax = in[0]; g_ecx = in[1]; g_edx = in[2]; g_ebx = in[3]; g_esi = in[4]; g_edi = in[5]; g_ebp = g_seh_ebp = in[6];
+                g_esp = e; MEM32(e) = 0xFFFFFFF0u;
+                for (uint32_t i = 0; i < 4; i++) MEM32(e + 4 + 4 * i) = w[i];
+                (k ? F[f].native : F[f].guest)();
+                uint32_t v[8] = {g_eax, g_edx, F[f].ecx ? g_ecx : 0, g_ebx, g_esi, g_edi, g_ebp, g_esp};
+                memcpy(r[k], v, sizeof v);
+            }
+            if (!memcmp(r[0], r[1], sizeof r[0])) continue;
+            bad++;
+            host_log("  %s(%08X%08X, %08X%08X) : eax edx ecx ebx esi edi ebp esp traduit %08X %08X %08X %08X %08X %08X %08X %08X,"
+                     " natif %08X %08X %08X %08X %08X %08X %08X %08X", F[f].nom, w[1], w[0], w[3], w[2],
+                     r[0][0], r[0][1], r[0][2], r[0][3], r[0][4], r[0][5], r[0][6], r[0][7],
+                     r[1][0], r[1][1], r[1][2], r[1][3], r[1][4], r[1][5], r[1][6], r[1][7]);
+        }
+    }
+    return bad;
+}
+#endif
+
+/* cas comparés par tour de test_d3dx */
+#if defined(JEU_PES3)
+#define N_D3DX 13
+#else
+#define N_D3DX 11
+#endif
 static int test_d3dx(uint32_t base) {
     int bad = 0;
     uint32_t init[96];
@@ -491,6 +842,10 @@ static int test_d3dx(uint32_t base) {
         bad += cmp_stdcall3("D3DXVec3Transform", sub_008C3A90, host_native_008C3A90, base, init, 96, C, A, B);
         bad += cmp_stdcall3("D3DXVec3Transform (non alignée)", sub_008C3A90, host_native_008C3A90, base, init, 96, C, A, Dm);
         bad += cmp_stdcall3("D3DXVec3Transform (sortie = v)", sub_008C3A90, host_native_008C3A90, base, init, 96, A, A, B);
+#if defined(JEU_PES3)
+        bad += cmp_stdcall3("D3DXVec4Transform", sub_00407000, host_native_00407000, base, init, 96, C, A, B);
+        bad += cmp_stdcall3("D3DXVec4Transform (non alignée, sortie = v)", sub_00407000, host_native_00407000, base, init, 96, A, A, Dm);
+#endif
         bad += cmp_stdcall3("D3DXQuaternionMultiply", sub_008C4DF0, host_native_008C4DF0, base, init, 96, C, A, B);
         bad += cmp_stdcall3("D3DXQuaternionMultiply (sortie = q2)", sub_008C4DF0, host_native_008C4DF0, base, init, 96, B, A, B);
     }
@@ -503,7 +858,6 @@ static int test_d3dx(uint32_t base) {
  * d'origine en +0x1100, source en +0x2000, destination en +0x4000. Les octets de
  * [libre_de, libre_a) sont ignorés : variables temporaires que la traduction laisse sous la
  * pile, et que la version native n'écrit pas (personne ne les relit). */
-void sub_0042F740(void);
 void sub_0042C360(void);
 #define TZ 0xC000u
 static uint8_t s_tz_init[TZ], s_tz_after[2][TZ];
@@ -512,7 +866,7 @@ static int cmp_tex(const char *name, void (*guest)(void), void (*native)(void), 
     uint32_t out[2][8];
     for (int k = 0; k < 2; k++) {
         memcpy(G2H(z), s_tz_init, TZ);
-        g_eax = in[0]; g_ecx = in[1]; g_edx = in[2]; g_ebx = in[3]; g_esi = in[4]; g_edi = in[5]; g_ebp = in[6];
+        g_eax = in[0]; g_ecx = in[1]; g_edx = in[2]; g_ebx = in[3]; g_esi = in[4]; g_edi = in[5]; g_ebp = g_seh_ebp = in[6];
         g_esp = z + 0x700u;
         (k ? native : guest)();
         memcpy(s_tz_after[k], G2H(z), TZ);
@@ -530,6 +884,12 @@ static int cmp_tex(const char *name, void (*guest)(void), void (*native)(void), 
              out[1][0], out[1][1], out[1][2], out[1][3], out[1][4], out[1][5], out[1][6], out[1][7]);
     return 1;
 }
+#if defined(JEU_PES5)
+void sub_0042F740(void);
+#else
+void sub_0041F400(void);
+void sub_0041FFA0(void);
+#endif
 static int test_textures(uint32_t z, int *n) {
     int bad = 0;
     for (int it = 0; it < 3000 && bad < 12; it++) {
@@ -547,9 +907,11 @@ static int test_textures(uint32_t z, int *n) {
         if (it % 89 == 0) H = -(int32_t)(r % 20u);
         in[4] = (uint32_t)W; in[1] = (uint32_t)H;
         args[1] = z + 0x4000u; args[2] = z + 0x2000u;
+#if defined(JEU_PES5)
         bad += cmp_tex("sub_0042F740 (texture par blocs de 16 x 16)", sub_0042F740, host_native_0042F740, z, in,
                        0x700u - 0x40u, 0x700u);
         (*n)++;
+#endif
         /* sub_0042C360 : largeur de 0 à 64, 0 à 16 lignes, pas de la destination >= 4 x largeur. */
         r = rnd32();
         int32_t w = (int32_t)(r % 65u), rows = (int32_t)((r >> 8) % 17u);
@@ -559,16 +921,27 @@ static int test_textures(uint32_t z, int *n) {
         lr[0] = dpitch; lr[1] = z + 0x4000u + (it % 7 == 0 ? 1u + (r >> 24) % 3u : 0u);   /* parfois non alignée */
         args[1] = z + 0x1000u; args[2] = z + 0x2000u; args[3] = (uint32_t)w; args[4] = (uint32_t)rows;
         args[5] = spitch; args[6] = z + 0x1100u;
-        bad += cmp_tex("sub_0042C360 (texture à palette)", sub_0042C360, host_native_0042C360, z, in, 0u, 0u);
+#if defined(JEU_PES3)
+        /* La palette est native elle aussi : ses quatre « push » (16 octets sous la pile) manquent. */
+        const uint32_t libre_de = 0x700u - 0x41Cu, libre_a = 0x700u - 0x40Cu;
+#else
+        const uint32_t libre_de = 0, libre_a = 0;
+#endif
+        bad += cmp_tex("sub_0042C360 (texture à palette)", sub_0042C360, host_native_0042C360, z, in, libre_de, libre_a);
         (*n)++;
+#if defined(JEU_PES3)
+        /* sub_0041FFA0 : mêmes arguments, deux pixels par octet. */
+        bad += cmp_tex("sub_0041FFA0 (texture à 16 couleurs)", sub_0041FFA0, host_native_0041FFA0, z, in, 0u, 0x700u);
+        in[2] = z + 0x4000u; in[4] = z + 0x2000u;
+        bad += cmp_tex("sub_0041F400 (palette)", sub_0041F400, host_native_0041F400, z, in, 0x700u - 0x20u, 0x700u);
+        *n += 2;
+#endif
     }
     return bad;
 }
 
 /* Moteur 3D : chaque version part des mêmes registres et de la même mémoire ; on compare les
  * registres, la pile x87 (sommet et valeur du dessus, au bit près) et le mot sous la pile. */
-void sub_00426C00(void);
-void sub_004195F0(void);
 typedef struct { uint32_t r[8], arg; int top; double st0; } Etat3d;
 static void etat3d(Etat3d *s, uint32_t e) {
     uint32_t r[8] = { g_eax, g_ecx, g_edx, g_ebx, g_esi, g_edi, g_ebp, g_esp };
@@ -600,6 +973,39 @@ static int cmp3d(const char *name, void (*guest)(void), void (*native)(void), ui
              s[0].arg, s[1].arg, s[0].top, s[1].top, s[0].st0, s[1].st0);
     return 1;
 }
+#if defined(JEU_PES3)
+void sub_00416EB0(void);
+/* Test de visibilité : caméra (0xCC7B80, remise ensuite), matrice de l'objet et boîte au hasard. Une
+ * fois sur deux, valeurs proches de 1 : les deux verdicts sont alors fréquents. */
+static int test_visibilite(uint32_t z, int *n) {
+    int bad = 0;
+    uint8_t mat0[64], zone[0x80], refaire = MEM8(0xCC7C92u);
+    uint32_t cw0 = g_fp_control_word;
+    memcpy(mat0, G2H(0xCC7B80u), 64);
+    MEM8(0xCC7C92u) = 0;                                /* caméra à jour : pas de recalcul */
+    for (int it = 0; it < 60000 && bad < 12; it++) {
+        uint32_t in[8];
+        for (int k = 0; k < 8; k++) in[k] = rnd32();
+        for (uint32_t k = 0; k < 16 + sizeof zone / 4; k++) {
+            uint32_t u = rnd_float_bits();
+            if (it & 1) { float f = (float)((int32_t)rnd32() >> 8) / 4194304.0f; memcpy(&u, &f, 4); }
+            if (k < 16) MEM32(0xCC7B80u + 4u * k) = u; else memcpy(zone + 4u * (k - 16u), &u, 4);
+        }
+        if (it % 11 == 0) MEM32(0xCC7B80u + 4u * (rnd32() % 16u)) = it % 2 ? 0x7FC00000u : 0u;
+        in[0] = z + 0x100u; in[7] = z + 0x120u;
+        g_fp_control_word = it & 2 ? 0x027Fu : 0x007Fu;
+        bad += cmp3d("sub_00416EB0 (visibilité)", sub_00416EB0, host_native_00416EB0, z, in, zone, z + 0x100u, sizeof zone);
+        (*n)++;
+    }
+    g_fp_control_word = cw0;
+    memcpy(G2H(0xCC7B80u), mat0, 64);
+    MEM8(0xCC7C92u) = refaire;
+    return bad;
+}
+#endif
+#if defined(JEU_PES5)
+void sub_00426C00(void);
+void sub_004195F0(void);
 static int test_moteur3d(uint32_t z, int *n) {
     int bad = 0;
     uint8_t mat0[64], zone[0x120];
@@ -631,6 +1037,7 @@ static int test_moteur3d(uint32_t z, int *n) {
     memcpy(G2H(0xF75AB0u), mat0, 64);
     return bad;
 }
+#endif
 
 void host_native_selftest(void) {
     uint32_t esp0 = g_esp, eax0 = g_eax, ecx0 = g_ecx, edx0 = g_edx, ebx0 = g_ebx, esi0 = g_esi, edi0 = g_edi;
@@ -677,11 +1084,19 @@ void host_native_selftest(void) {
     int bad_d3dx = test_d3dx((esp0 - 0x6000u) & ~15u);
     int n_tex = 0, bad_tex = test_textures((esp0 - 0x14000u) & ~15u, &n_tex);
     host_log("Conversions de textures : %d appels comparés, %d écart(s)", n_tex, bad_tex);
+#if defined(JEU_PES3)
+    int n_64 = 0, bad_64 = test_entiers64((esp0 - 0x18000u) & ~15u, &n_64);
+    host_log("Entiers 64 bits : %d appels comparés, %d écart(s)", n_64, bad_64);
+    int n_v = 0, bad_v = test_visibilite((esp0 - 0x18000u) & ~15u, &n_v);
+    host_log("Moteur 3D (visibilité) : %d appels comparés, %d écart(s)", n_v, bad_v);
+#endif
+#if defined(JEU_PES5)
     int n_3d = 0, bad_3d = test_moteur3d((esp0 - 0x18000u) & ~15u, &n_3d);
     host_log("Moteur 3D (visibilité, virgule fixe) : %d appels comparés, %d écart(s)", n_3d, bad_3d);
+#endif
     memcpy(g_fp_stack, st0, sizeof st0);
     g_fp_top = top0; g_esp = esp0; g_eax = eax0; g_ecx = ecx0; g_edx = edx0; g_ebx = ebx0; g_esi = esi0; g_edi = edi0;
     g_ebp = ebp0; g_seh_ebp = seh0;
-    host_log("Fonctions natives : %d valeurs comparées, %d écart(s) ; D3DX : 220 000 appels comparés (11 cas x 20 000), %d écart(s)", N, bad, bad_d3dx);
+    host_log("Fonctions natives : %d valeurs comparées, %d écart(s) ; D3DX : %d appels comparés, %d écart(s)", N, bad, 20000 * N_D3DX, bad_d3dx);
 }
 #endif

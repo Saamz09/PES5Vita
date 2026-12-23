@@ -61,14 +61,20 @@ static inline double recomp_fp_round24(double x) {
 }"""
 
 
-def native_list():
-    f = HERE / "native_functions.txt"
+def liste(nom, jeu):
+    """Listes d'adresses : celles de PES5 n'ont pas de suffixe (native_functions.txt), celles
+    des autres jeux portent leur nom (native_functions_pes3.txt)."""
+    return HERE / (f"{nom}.txt" if jeu == "pes5" else f"{nom}_{jeu}.txt")
+
+
+def native_list(jeu):
+    f = liste("native_functions", jeu)
     if not f.exists():
         return []
     return [l.split()[0] for l in f.read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")]
 
 
-def main(src, out_dir):
+def main(src, out_dir, jeu="pes5"):
     out_dir = pathlib.Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     offset = 0
@@ -120,11 +126,11 @@ def main(src, out_dir):
         "#endif\n", encoding="utf-8", newline="\n")
 
     attrs = ["/* Généré par runtime/vita/gen_recomp_cpu.py : ne pas modifier. */"]
-    native = native_list()
+    native = native_list(jeu)
     for va in native:
         attrs.append(f"void host_native_{va}(void) __attribute__((weak));")
         attrs.append(f"#define sub_{va} host_native_{va}")
-    hot = HERE / "hot_functions.txt"
+    hot = liste("hot_functions", jeu)
     nhot = 0
     if hot.exists():
         for l in hot.read_text(encoding="utf-8").splitlines():
@@ -136,4 +142,4 @@ def main(src, out_dir):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main(*sys.argv[1:4])

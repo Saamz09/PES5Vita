@@ -23,6 +23,7 @@
 
 #include "recomp_types.h"
 #include "host_dispatch.h"
+#include "jeu.h"
 
 /* ---- Plan de la mémoire du jeu (adresses du jeu) ----
  * Image de PES5.exe : 0x00400000..0x03C1B108 (56 Mo, dont 49 Mo de données non
@@ -128,7 +129,6 @@ extern char g_host_exe_path[];
 extern char g_host_game_dir[];
 
 /* ---- Point d'arrivée du jalon : WinMain ---- */
-#define PES5_WINMAIN_VA 0x00401010u
 void host_winmain_hook(void);
 
 #endif

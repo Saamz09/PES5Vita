@@ -46,6 +46,15 @@ from 0.1 to 1 second, happen at scene changes during matches, while the game con
 - Online play is disabled.
 - The short pauses at scene changes, described above.
 
+## Pro Evolution Soccer 3 (experimental)
+
+The same tools and runtime also build **Pro Evolution Soccer 3** (PC, 2003), which shares its engine with PES 5. On
+the Vita, in 16:9 and in French, complete matches run at the game's normal speed, at 57 fps (median); at some scene
+changes, the picture stops for about 0.4 s. `construire.sh` does not build it yet: the commands, and what was tried,
+are in [docs/pes3.md](docs/pes3.md) (in French).
+
+It was made and tried with a single `PES3.exe`. Another edition or patch of the game will probably not work as is.
+
 ## Requirements
 
 **The game**
@@ -166,6 +175,7 @@ The same translated code also runs on PC, which helps to check the translation. 
 - [docs/portage-vita.md](docs/portage-vita.md): the Vita port, step by step, with its measurements;
 - [docs/adaptation-xboxrecomp.md](docs/adaptation-xboxrecomp.md): adapting xboxrecomp to a Windows exe;
 - [docs/runtime-pc.md](docs/runtime-pc.md): the PC runtime;
+- [docs/pes3.md](docs/pes3.md): PES 3, the second game;
 - [docs/environnement.md](docs/environnement.md): the development environment.
 
 What changed in each version: [CHANGELOG.md](CHANGELOG.md).
@@ -182,5 +192,5 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
   [docs/environnement.md](docs/environnement.md#logiciels-tiers).
 
 The code of this repository is under the [MIT licence](LICENSE). It covers neither the game nor anything made from
-it: Pro Evolution Soccer 5 is © Konami, and its files, its code and the Vita package built from them are not part of
-this project.
+it: Pro Evolution Soccer 3 and 5 are © Konami, and their files, their code and the Vita packages built from them are
+not part of this project.

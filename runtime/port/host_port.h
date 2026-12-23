@@ -45,7 +45,7 @@ int  host_port_files_close(uint32_t h);
  * chemin de l'hôte. */
 void host_port_map_path(const char *win, char *host, size_t size);
 /* Dossiers Windows vus par le jeu. */
-#define PORT_GAME_DIR "C:\\PES5"
+#define PORT_GAME_DIR JEU_DOSSIER
 #define PORT_DOCS_DIR "C:\\Documents"
 
 /* Pile hôte des threads du jeu et du thread des minuteurs (le thread principal du jeu

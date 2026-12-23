@@ -32,7 +32,7 @@ tools/venv/Scripts/python.exe -I tools/pe2xrecomp/gen_com_stubs.py \
   tools/venv/Lib/site-packages/ziglang/lib/libc/include/any-windows-any runtime/pc/gen_com_stubs.c
 
 echo "Runtime hôte (commun + PC)..."
-for f in host_runtime host_heap host_dsound host_dmusic host_dmsynth; do
+for f in host_runtime host_heap host_dsound host_dmusic host_dmsynth host_dmotifs; do
   $CC $INC -Wall -Wno-unused-function -c runtime/common/$f.c -o $OBJ/rt_$f.o
 done
 for f in host_os_win host_win32 host_user32 host_files host_d3d8 gen_d3d8_relay host_dinput8 host_pad_pc \

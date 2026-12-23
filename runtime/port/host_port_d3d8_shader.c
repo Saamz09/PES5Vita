@@ -97,7 +97,7 @@ static void emit_dst(Ctx *c, Out *b, uint32_t d, uint32_t limit, const char *e) 
     case 0: snprintf(name, sizeof name, "r%d", num); break;
     case 3: o(b, "a0=int(floor((%s).x));\n", e); return;
     case 4:
-        if (num == 1) { o(b, "oFog=(%s).x;\n", e); return; }
+        if (num == 1) { c->info->writes_fog = 1; o(b, "oFog=(%s).x;\n", e); return; }
         if (num == 2) return;                                   /* taille des points : sans objet */
         snprintf(name, sizeof name, "oPos");
         break;
@@ -247,7 +247,7 @@ int hvs_translate(const uint32_t *decl, const uint32_t *code, HvsInfo *info, cha
 #else
     o(&h, "#version 120\n#define saturate(x) clamp(x,0.0,1.0)\n");
 #endif
-    o(&h, "uniform vec4 c[%d];\nuniform vec4 hfix;\n", info->nconst);
+    o(&h, "uniform vec4 c[%d];\nuniform vec4 hfix;\n%s", info->nconst, info->writes_fog ? "uniform vec4 fogc;\n" : "");
     o(&h, "vec4 s4(float x){return vec4(x,x,x,x);}\n"
           "vec4 hlit(vec4 s){float d=max(s.x,0.0);float e=clamp(s.w,-128.0,128.0);"
           "float p=s.x>0.0?pow(max(s.y,0.0),e):0.0;return vec4(1.0,d,p,1.0);}\n");
@@ -256,12 +256,13 @@ int hvs_translate(const uint32_t *decl, const uint32_t *code, HvsInfo *info, cha
     for (int r = 0; r < HVS_MAX_ATTR; r++)
         if (info->attr[r].present && info->attr[r].used) o(&h, "%s v%d,\n", attr_type(info->attr[r].type), r);
     o(&h, "float4 out gl_Position:POSITION,float4 out vD0:COLOR0,%s"
-          "float2 out vT0:TEXCOORD0,float out vFog:TEXCOORD1){\n", info->writes_d1 ? "float4 out vD1:COLOR1," : "");
+          "float2 out vT0:TEXCOORD0%s){\n", info->writes_d1 ? "float4 out vD1:COLOR1," : "",
+      info->writes_fog ? ",float4 out vFog:TEXCOORD1" : "");
 #else
     for (int r = 0; r < HVS_MAX_ATTR; r++)
         if (info->attr[r].present && info->attr[r].used) o(&h, "attribute %s v%d;\n", attr_type(info->attr[r].type), r);
-    o(&h, "varying vec4 vD0;\n%svarying vec2 vT0;\nvarying float vFog;\nvoid main(){\n",
-      info->writes_d1 ? "varying vec4 vD1;\n" : "");
+    o(&h, "varying vec4 vD0;\n%svarying vec2 vT0;\n%svoid main(){\n",
+      info->writes_d1 ? "varying vec4 vD1;\n" : "", info->writes_fog ? "varying vec4 vFog;\n" : "");
 #endif
     for (int r = 0; r < HVS_MAX_ATTR; r++) {
         HvsAttr *a = &info->attr[r];
@@ -280,7 +281,10 @@ int hvs_translate(const uint32_t *decl, const uint32_t *code, HvsInfo *info, cha
           "vec4 oD1=vec4(0.0,0.0,0.0,0.0);\nvec4 oT0=vec4(0.0,0.0,0.0,1.0);\n");
     o(&h, "%s", body);
     o(&h, "gl_Position=vec4(oPos.x*hfix.z+oPos.w*hfix.x,-oPos.y+oPos.w*hfix.y,2.0*oPos.z-oPos.w,oPos.w);\n"
-          "vD0=saturate(oD0);\nvT0=oT0.xy;\nvFog=oFog;\n");
+          "vD0=saturate(oD0);\nvT0=oT0.xy;\n");
+    /* Brouillard : la part de sa couleur est ajoutée par sommet, il ne reste qu'une multiplication et une
+     * addition par pixel. Les deux parts varient linéairement : le résultat est le même. */
+    if (info->writes_fog) o(&h, "float f=saturate(oFog);\nvFog=vec4(fogc.xyz*(1.0-f),f);\n");
     if (info->writes_d1) o(&h, "vD1=saturate(oD1);\n");
     o(&h, "}\n");
     if (b.overflow || h.overflow) { snprintf(err, err_size, "shader trop long"); return -1; }
@@ -289,49 +293,59 @@ int hvs_translate(const uint32_t *decl, const uint32_t *code, HvsInfo *info, cha
 
 /* ===================== Étages de texture ===================== */
 
-/* Argument d'étage, `ch` valant "xyz" (couleur) ou "w" (alpha). */
-static void stage_arg(char *out, size_t n, uint32_t arg, int s, int alpha, int spec_ok) {
+/* Argument d'étage : quoi = 0 couleur, 1 alpha, 2 les deux ensemble. */
+static void stage_arg(char *out, size_t n, uint32_t arg, int s, int quoi, int spec_ok) {
     char base[16];
     switch (arg & 0xFu) {
     case 0: snprintf(base, sizeof base, "vD0"); break;
     case 1: snprintf(base, sizeof base, "cur"); break;
     case 2: snprintf(base, sizeof base, "tx%d", s); break;
-    case 3: snprintf(base, sizeof base, "tf"); break;
+    case 3: snprintf(base, sizeof base, "TF"); break;
     case 4: snprintf(base, sizeof base, spec_ok ? "vD1" : "zero"); break;
     default: snprintf(base, sizeof base, "tmp"); break;
     }
-    const char *sel = alpha || (arg & 0x20u) ? (alpha ? "w" : "www") : "xyz";
-    if (arg & 0x10u) snprintf(out, n, "(1.0-%s.%s)", base, sel);
+    const char *sel = quoi == 2 ? "xyzw" : quoi == 1 ? "w" : arg & 0x20u ? "www" : "xyz";
+    if (arg & 0x10u) snprintf(out, n, "(H(1.0)-%s.%s)", base, sel);
     else snprintf(out, n, "%s.%s", base, sel);
 }
 
-static void stage_op(Out *b, const HfsStage *st, int s, int alpha, int spec_ok) {
+/* Couleur et alpha calculés de la même façon : une seule instruction les traite. */
+static int meme_calcul(const HfsStage *st) {
+    return st->cop == st->aop && st->cop != 24 && st->c1 == st->a1 && st->c2 == st->a2 && !((st->c1 | st->c2) & 0x20u) &&
+           ((st->cop != 25 && st->cop != 26) || (st->c0 == st->a0 && !(st->c0 & 0x20u)));
+}
+
+/* Le résultat reste entre 0 et 1 quand les arguments y sont. */
+static int borne(uint32_t op) { return !((op >= 5 && op <= 10) || op == 15 || op == 24 || op == 25); }
+
+static void stage_op(Out *b, const HfsStage *st, int s, int quoi, int spec_ok) {
+    int alpha = quoi == 1;
     uint32_t op = alpha ? st->aop : st->cop;
-    char a[32], x[32], y[32];
-    stage_arg(x, sizeof x, alpha ? st->a1 : st->c1, s, alpha, spec_ok);
-    stage_arg(y, sizeof y, alpha ? st->a2 : st->c2, s, alpha, spec_ok);
-    stage_arg(a, sizeof a, alpha ? st->a0 : st->c0, s, alpha, spec_ok);
-    const char *ch = alpha ? "w" : "xyz";
+    char a[40], x[40], y[40];
+    stage_arg(x, sizeof x, alpha ? st->a1 : st->c1, s, quoi, spec_ok);
+    stage_arg(y, sizeof y, alpha ? st->a2 : st->c2, s, quoi, spec_ok);
+    stage_arg(a, sizeof a, alpha ? st->a0 : st->c0, s, quoi, spec_ok);
+    const char *ch = quoi == 2 ? "xyzw" : alpha ? "w" : "xyz";
     o(b, "res.%s=", ch);
     switch (op) {
     case 1:  o(b, "cur.%s", ch); break;
     case 2:  o(b, "%s", x); break;
     case 3:  o(b, "%s", y); break;
-    case 5:  o(b, "2.0*%s*%s", x, y); break;
-    case 6:  o(b, "4.0*%s*%s", x, y); break;
+    case 5:  o(b, "H(2.0)*%s*%s", x, y); break;
+    case 6:  o(b, "H(4.0)*%s*%s", x, y); break;
     case 7:  o(b, "%s+%s", x, y); break;
-    case 8:  o(b, "%s+%s-0.5", x, y); break;
-    case 9:  o(b, "2.0*(%s+%s-0.5)", x, y); break;
+    case 8:  o(b, "%s+%s-H(0.5)", x, y); break;
+    case 9:  o(b, "H(2.0)*(%s+%s-H(0.5))", x, y); break;
     case 10: o(b, "%s-%s", x, y); break;
     case 11: o(b, "%s+%s-%s*%s", x, y, x, y); break;
     case 12: o(b, "mix(%s,%s,vD0.w)", y, x); break;
     case 13: o(b, "mix(%s,%s,tx%d.w)", y, x, s); break;
-    case 14: o(b, "mix(%s,%s,tf.w)", y, x); break;
-    case 15: o(b, "%s+%s*(1.0-tx%d.w)", x, y, s); break;
+    case 14: o(b, "mix(%s,%s,TF.w)", y, x); break;
+    case 15: o(b, "%s+%s*(H(1.0)-tx%d.w)", x, y, s); break;
     case 16: o(b, "mix(%s,%s,cur.w)", y, x); break;
     case 24:
         if (alpha) o(b, "%s*%s", x, y);
-        else o(b, "s3(4.0*dot(%s-0.5,%s-0.5))", x, y);
+        else o(b, "s3(H(4.0)*dot(%s-H(0.5),%s-H(0.5)))", x, y);
         break;
     case 25: o(b, "%s+%s*%s", a, x, y); break;
     case 26: o(b, "mix(%s,%s,%s)", y, x, a); break;
@@ -340,24 +354,42 @@ static void stage_op(Out *b, const HfsStage *st, int s, int alpha, int spec_ok) 
     o(b, ";\n");
 }
 
-void hfs_generate(const HfsKey *k, char *src, size_t size) {
+/* `precision` ne compte que sur la Vita (Cg) : 0 = calculs et lectures de texture en 16 bits
+ * (half), 1 = calculs en 16 bits seulement, 2 = tout en 32 bits. La puce graphique calcule deux fois
+ * plus de valeurs à la fois en 16 bits, et 11 bits de précision suffisent pour des couleurs de 0 à 1
+ * affichées sur 8 bits. Seules les coordonnées de texture restent en 32 bits. H(x) : constante de la
+ * précision voulue ; TF, AREF : paramètres dans cette précision. mix est développé en Cg, où lerp
+ * n'accepte pas d'arguments de précisions différentes. La virgule fixe sur 10 bits (fixed) n'est pas
+ * possible : le compilateur de la Vita la refuse en sortie.
+ *
+ * Chaque instruction compte : l'écran est couvert 5 à 6 fois par image. La couleur et l'alpha sont
+ * calculés ensemble quand c'est possible, et les valeurs ne sont ramenées entre 0 et 1 que si elles
+ * peuvent en sortir et servent encore : la puce le fait de toute façon en écrivant le pixel. */
+void hfs_generate(const HfsKey *k, int precision, char *src, size_t size) {
     Out b = {src, size, 0};
+    (void)precision;
     int uses_t0 = 0;
     for (int s = 0; s < k->nstages; s++) if (k->s[s].has_tex && k->s[s].tci == 0) uses_t0 = 1;
 #if HVS_CG
-    o(&b, "#define vec2 float2\n#define vec3 float3\n#define vec4 float4\n#define mix lerp\n#define texture2D tex2D\n");
+    const char *t = precision < 2 ? "half" : "float";
+    o(&b, "#define vec2 float2\n#define vec3 %s3\n#define vec4 %s4\n#define H(x) %s(x)\n"
+          "#define mix(a,b,t) ((a)+((b)-(a))*(t))\n#define texture2D %s\n",
+      t, t, t, precision == 0 ? "tex2D<half4>" : "tex2D");
+    o(&b, "uniform float4 tf;\nuniform float aref;\n");
 #else
-    o(&b, "#version 120\n#define saturate(x) clamp(x,0.0,1.0)\n");
+    o(&b, "#version 120\n#define saturate(x) clamp(x,0.0,1.0)\n#define H(x) x\n"
+          "#define TF tf\n#define AREF aref\nuniform vec4 tf;\nuniform float aref;\n");
 #endif
-    o(&b, "uniform vec4 tf;\nuniform vec4 fogc;\nuniform float aref;\n");
     for (int s = 0; s < k->nstages; s++) if (k->s[s].has_tex) o(&b, "uniform sampler2D t%d;\n", s);
-    o(&b, "vec3 s3(float x){return vec3(x,x,x);}\n");
 #if HVS_CG
-    o(&b, "float4 main(float4 vD0:COLOR0,%s%s%s):COLOR{\n", k->spec ? "float4 vD1:COLOR1," : "",
-      uses_t0 ? "float2 vT0:TEXCOORD0," : "", "float vFog:TEXCOORD1");
+    o(&b, "vec3 s3(%s x){return vec3(x,x,x);}\n", t);
+    o(&b, "vec4 main(vec4 vD0:COLOR0%s%s%s):COLOR{\n", k->spec ? ",vec4 vD1:COLOR1" : "",
+      uses_t0 ? ",float2 vT0:TEXCOORD0" : "", k->fog ? ",vec4 vFog:TEXCOORD1" : "");
+    o(&b, "vec4 TF=vec4(tf);\n%s AREF=%s(aref);\n", t, t);
 #else
-    o(&b, "varying vec4 vD0;\n%s%svarying float vFog;\nvoid main(){\n", k->spec ? "varying vec4 vD1;\n" : "",
-      uses_t0 ? "varying vec2 vT0;\n" : "");
+    o(&b, "vec3 s3(float x){return vec3(x,x,x);}\n");
+    o(&b, "varying vec4 vD0;\n%s%s%svoid main(){\n", k->spec ? "varying vec4 vD1;\n" : "",
+      uses_t0 ? "varying vec2 vT0;\n" : "", k->fog ? "varying vec4 vFog;\n" : "");
 #endif
     o(&b, "vec4 cur=vD0;\nvec4 tmp=vec4(0.0,0.0,0.0,0.0);\nvec4 zero=vec4(0.0,0.0,0.0,0.0);\nvec4 res=cur;\n");
     for (int s = 0; s < k->nstages; s++) {
@@ -366,15 +398,17 @@ void hfs_generate(const HfsKey *k, char *src, size_t size) {
             if (st->tci == 0) o(&b, "vec4 tx%d=texture2D(t%d,vT0);\n", s, s);
             else o(&b, "vec4 tx%d=texture2D(t%d,vec2(0.0,0.0));\n", s, s);
         } else o(&b, "vec4 tx%d=cur;\n", s);    /* sans texture : passe la couleur courante */
-        stage_op(&b, st, s, 0, k->spec);
-        stage_op(&b, st, s, 1, k->spec);
-        o(&b, "%s=saturate(res);\n", st->result == 5 ? "tmp" : "cur");
+        if (meme_calcul(st)) stage_op(&b, st, s, 2, k->spec);
+        else { stage_op(&b, st, s, 0, k->spec); stage_op(&b, st, s, 1, k->spec); }
+        int suite = s + 1 < k->nstages;                         /* la valeur sert encore à un étage */
+        int c = !borne(st->cop) && (suite || k->fog || k->spec), al = !borne(st->aop) && (suite || k->atest);
+        o(&b, "%s=%s;\n", st->result == 5 ? "tmp" : "cur", c || al ? "saturate(res)" : "res");
     }
-    if (k->spec) o(&b, "cur.xyz=saturate(cur.xyz+vD1.xyz);\n");
-    static const char *const CMP[9] = {"", "false", "cur.w<aref", "cur.w==aref", "cur.w<=aref",
-                                       "cur.w>aref", "cur.w!=aref", "cur.w>=aref", "true"};
+    if (k->spec) o(&b, k->fog ? "cur.xyz=saturate(cur.xyz+vD1.xyz);\n" : "cur.xyz=cur.xyz+vD1.xyz;\n");
+    static const char *const CMP[9] = {"", "false", "cur.w<AREF", "cur.w==AREF", "cur.w<=AREF",
+                                       "cur.w>AREF", "cur.w!=AREF", "cur.w>=AREF", "true"};
     if (k->atest >= 1 && k->atest <= 7) o(&b, "if(!(%s))discard;\n", CMP[k->atest]);
-    if (k->fog) o(&b, "cur.xyz=mix(fogc.xyz,cur.xyz,saturate(vFog));\n");
+    if (k->fog) o(&b, "cur.xyz=cur.xyz*vFog.w+vFog.xyz;\n");
 #if HVS_CG
     o(&b, "return cur;\n}\n");
 #else
