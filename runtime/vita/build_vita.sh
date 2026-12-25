@@ -8,7 +8,7 @@
 #     C marqué par tools/pe2xrecomp/prof_marks.py (work/pes5/c/split_profil), objets dans
 #     work/pes5/obj_vita_profil, eboot dans work/pes5/vita_profil ; profil.txt sur la Vita
 #     (runtime/vita/host_profile_vita.c). La version normale n'est pas touchée.
-#   JEU=pes3 : construit work/pes3/vita/pes3.vpk (tools/pe2xrecomp/jeu.sh)
+#   JEU=pes3 ou pes4 : construit work/pesN/vita/pesN.vpk (tools/pe2xrecomp/jeu.sh)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 source ./env.sh >/dev/null
@@ -56,7 +56,7 @@ tools/venv/Scripts/python.exe -I tools/pe2xrecomp/gen_com_stubs.py \
   tools/venv/Lib/site-packages/ziglang/lib/libc/include/any-windows-any runtime/port/gen_d3d8_stubs.c d3d8 > /dev/null
 tools/venv/Scripts/python.exe -I tools/pe2xrecomp/gen_com_stubs.py   tools/venv/Lib/site-packages/ziglang/lib/libc/include/any-windows-any runtime/port/gen_dmusic_stubs.c dmusic > /dev/null
 for f in host_port_imports host_port_kernel32 host_port_files host_port_user32 host_port_system host_port_d3d8 \
-         host_port_d3d8_dev host_port_d3d8_shader gen_d3d8_stubs gen_dmusic_stubs host_port_dinput8 host_port_net host_port_settings host_port_main; do
+         host_port_d3d8_dev host_port_d3d8_shader gen_d3d8_stubs gen_dmusic_stubs host_port_dinput8 host_port_net host_port_settings host_port_touches host_port_main; do
   $CC $CFLAGS $INC $RTFLAGS -c runtime/port/$f.c -o $OBJ/rt_$f.o
 done
 for f in host_os_vita host_pad_vita host_vita_main host_emutls_vita host_audio_vita host_profile_vita; do

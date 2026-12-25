@@ -55,6 +55,15 @@ are in [docs/pes3.md](docs/pes3.md) (in French).
 
 It was made and tried with a single `PES3.exe`. Another edition or patch of the game will probably not work as is.
 
+## Pro Evolution Soccer 4 (experimental)
+
+**Pro Evolution Soccer 4** (PC, 2004) is the third game built by the same tools and runtime. On the Vita, in 16:9 and
+in French, complete matches run at the game's normal speed, at 58 fps (median). When a foul or a throw-in is skipped
+quickly, the picture freezes for 0.3 to 0.5 s, while the game moves every player to their place. As with PES 3,
+`construire.sh` does not build it yet: see [docs/pes4.md](docs/pes4.md) (in French).
+
+It was made and tried with a single `PES4.exe`, so the same warning applies.
+
 ## Requirements
 
 **The game**
@@ -135,6 +144,11 @@ Saves and options go to `ux0:data/pes5/sauvegarde/`; the game touches nothing el
 | L2 / R2 | rear touch pad, left half / right half |
 | L3 / R3 | bottom corners of the touch screen, left / right |
 
+To change the buttons: Options, "Configuration des touches" in French, then ✕ on the controller. Pick the line to change
+with the D-pad, press ✕, then the new button. Finish with ✕ on "OK"; "Standard" goes back to the original buttons. The
+lines can also be touched on the screen. "OK" leads to the actions screen: press ✕ on one action (shoot, short
+pass…), then ✕ on another to swap them.
+
 To quit: the quit option of the main menu ("FERMER" in French), then "Yes".
 
 ## Optional settings files
@@ -176,6 +190,7 @@ The same translated code also runs on PC, which helps to check the translation. 
 - [docs/adaptation-xboxrecomp.md](docs/adaptation-xboxrecomp.md): adapting xboxrecomp to a Windows exe;
 - [docs/runtime-pc.md](docs/runtime-pc.md): the PC runtime;
 - [docs/pes3.md](docs/pes3.md): PES 3, the second game;
+- [docs/pes4.md](docs/pes4.md): PES 4, the third game;
 - [docs/environnement.md](docs/environnement.md): the development environment.
 
 What changed in each version: [CHANGELOG.md](CHANGELOG.md).
@@ -192,5 +207,5 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
   [docs/environnement.md](docs/environnement.md#logiciels-tiers).
 
 The code of this repository is under the [MIT licence](LICENSE). It covers neither the game nor anything made from
-it: Pro Evolution Soccer 3 and 5 are © Konami, and their files, their code and the Vita packages built from them are
+it: Pro Evolution Soccer 3, 4 and 5 are © Konami, and their files, their code and the Vita packages built from them are
 not part of this project.

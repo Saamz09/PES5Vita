@@ -52,27 +52,44 @@ static int game_has_focus(void) {
 static const uint8_t GUID_PAD_PRODUCT[16] = {0x5E,0x04,0x8E,0x02,0,0,0,0,0,0,0x50,0x49,0x44,0x56,0x49,0x44};
 #define PAD_DEVTYPE 0x00010215u   /* DIDEVTYPE_HID | DI8DEVTYPE_GAMEPAD | DI8DEVTYPEGAMEPAD_STANDARD */
 
+/* Les trois jeux demandent IDirectInput8W : noms en UTF-16, structures plus longues que celles de la version A. */
+static int s_wide;
+#define DIDI_SIZE  (s_wide ? 1100u : 580u)                        /* DIDEVICEINSTANCE */
+#define DIDOI_SIZE (s_wide ? 576u : 316u)                         /* DIDEVICEOBJECTINSTANCE */
+#define DIDOI_PAGE (s_wide ? 564u : 304u)                         /* wUsagePage, puis wUsage */
+#define NAME_SIZE  (s_wide ? 520u : 260u)                         /* TCHAR[MAX_PATH] */
+
+/* Les jeux affichent « ? » à la place d'une lettre accentuée : les noms donnés ici n'en ont pas. */
+static void put_name(uint32_t p, const char *name) {
+    if (!s_wide) { snprintf((char *)G2H(p), NAME_SIZE, "%s", name); return; }
+    uint32_t n = 0;
+    for (; name[n] && n < NAME_SIZE / 2 - 1; n++) MEM16(p + 2 * n) = (uint8_t)name[n];
+    MEM16(p + 2 * n) = 0;
+}
+
 static void fill_instance(uint32_t p, int kind, int pad) {
-    memset(G2H(p), 0, 580);
-    MEM32(p) = 580;
+    memset(G2H(p), 0, DIDI_SIZE);
+    MEM32(p) = DIDI_SIZE;
     if (kind == DEV_PAD) {
         uint8_t g[16];
         host_pad_guid(pad, g);
         memcpy(G2H(p + 4), g, 16);
         memcpy(G2H(p + 20), GUID_PAD_PRODUCT, 16);
         MEM32(p + 36) = PAD_DEVTYPE;
-        snprintf((char *)G2H(p + 40), 260, "Manette %d (PS2VITA)", pad + 1);
-        strcpy((char *)G2H(p + 300), "Manette Xbox (XInput)");
-        *(uint16_t *)G2H(p + 576) = 1;                            /* wUsagePage : Generic Desktop */
-        *(uint16_t *)G2H(p + 578) = 5;                            /* wUsage : Game Pad */
+        char nom[32];
+        snprintf(nom, sizeof nom, "Manette %d (PS2VITA)", pad + 1);
+        put_name(p + 40, nom);
+        put_name(p + 40 + NAME_SIZE, HOST_PAD_PRODUCT);
+        MEM16(p + DIDI_SIZE - 4) = 1;                             /* wUsagePage : Generic Desktop */
+        MEM16(p + DIDI_SIZE - 2) = 5;                             /* wUsage : Game Pad */
         return;
     }
     memcpy(G2H(p + 4), kind == DEV_KEYBOARD ? GUID_KEYBOARD : GUID_MOUSE, 16);
     memcpy(G2H(p + 20), kind == DEV_KEYBOARD ? GUID_KEYBOARD : GUID_MOUSE, 16);
     MEM32(p + 36) = kind == DEV_KEYBOARD ? 0x0413u : 0x0112u;   /* DI8DEVTYPE_KEYBOARD / DI8DEVTYPE_MOUSE */
     const char *name = kind == DEV_KEYBOARD ? "Clavier" : "Souris";
-    strcpy((char *)G2H(p + 40), name);
-    strcpy((char *)G2H(p + 300), name);
+    put_name(p + 40, name);
+    put_name(p + 40 + NAME_SIZE, name);
 }
 
 /* ===================== IDirectInputDevice8A ===================== */
@@ -111,7 +128,6 @@ static void dv_GetCapabilities(void) {
 static const uint8_t GUID_KEY[16] = {0x20,0x82,0x72,0x55,0x3C,0xD3,0xCF,0x11,0xBF,0xC7,0x44,0x45,0x53,0x54,0x00,0x00};
 static const uint8_t EXTENDED_KEYS[] = {0x9C, 0x9D, 0xB5, 0xB7, 0xB8, 0xC5, 0xC7, 0xC8, 0xC9, 0xCB, 0xCD, 0xCF,
                                         0xD0, 0xD1, 0xD2, 0xD3, 0xDB, 0xDC, 0xDD, 0xDE, 0xDF, 0xE3};
-#define DIDOI_SIZE 316u
 
 /* Objets d'une manette : 5 axes, 1 chapeau, 10 boutons, aux décalages de DIJOYSTATE2.
  * GUID_XAxis..GUID_POV = {A36D02xx-C9F3-11CF-BFC7-444553540000}. */
@@ -121,9 +137,9 @@ static void pad_enum_objects(uint32_t cb, uint32_t ref, uint32_t flags) {
     static const struct { uint8_t guid_lo; uint32_t ofs, type; uint16_t page, usage; const char *name; } obj[] = {
         {0xE0, 0, 0x002, 1, 0x30, "Axe X"}, {0xE1, 4, 0x102, 1, 0x31, "Axe Y"}, {0xE2, 8, 0x202, 1, 0x32, "Axe Z"},
         {0xF4, 12, 0x302, 1, 0x33, "Rotation X"}, {0xF5, 16, 0x402, 1, 0x34, "Rotation Y"},
-        {0xF2, 32, 0x010, 1, 0x39, "Croix"},
+        {0xF2, 32, 0x010, 1, 0x39, "FLECHE"},
     };
-    static const char *bnames[10] = {"A", "B", "X", "Y", "LB", "RB", "Back", "Start", "Stick gauche", "Stick droit"};
+    static const char *bnames[10] = HOST_PAD_BUTTON_NAMES;
     uint32_t want = flags & 0xFF;
     uint32_t inst = host_alloc(DIDOI_SIZE, 1);
     int count = 0, stop = 0;
@@ -149,9 +165,9 @@ static void pad_enum_objects(uint32_t cb, uint32_t ref, uint32_t flags) {
         MEM32(inst + 20) = ofs;
         MEM32(inst + 24) = type;
         MEM32(inst + 28) = (type & 3) ? 0x100u : 0u;                /* DIDOI_ASPECTPOSITION */
-        snprintf((char *)G2H(inst + 32), 260, "%s", name);
-        *(uint16_t *)G2H(inst + 304) = page;
-        *(uint16_t *)G2H(inst + 306) = usage;
+        put_name(inst + 32, name);
+        MEM16(inst + DIDOI_PAGE) = page;
+        MEM16(inst + DIDOI_PAGE + 2) = usage;
         uint32_t args[2] = { inst, ref };
         count++;
         if (host_call_guest(cb, 2, args) != DIENUM_CONTINUE) stop = 1;
@@ -177,7 +193,7 @@ static void dv_EnumObjects(void) {
         memcpy(G2H(inst + 4), GUID_KEY, 16);
         MEM32(inst + 20) = dik;                         /* dwOfs */
         MEM32(inst + 24) = 0x0Cu | (dik << 8);          /* dwType : DIDFT_PSHBUTTON | instance */
-        snprintf((char *)G2H(inst + 32), 260, "%s", name);
+        put_name(inst + 32, name);
         uint32_t args[2] = { inst, ref };
         count++;
         if (host_call_guest(cb, 2, args) != DIENUM_CONTINUE) break;
@@ -221,7 +237,7 @@ static void dv_Unacquire(void) { STDCALL_RET(1, DI_OK); }
 /* Touches scriptées pour les essais automatiques : PES5_KEYS="400:DOWN,500:RETURN:10,..."
  * (image de début : touche [: nombre d'images, 6 par défaut]). L'image = compteur de Present. */
 typedef struct { uint32_t frame, dik, len; } ScriptKey;
-static ScriptKey s_script[64];
+static ScriptKey s_script[1024];
 static int s_nscript = -1;
 
 static uint32_t dik_from_name(const char *n) {
@@ -239,7 +255,7 @@ static void load_script(void) {
     s_nscript = 0;
     const char *env = getenv("PES5_KEYS");
     if (!env) return;
-    for (const char *p = env; *p && s_nscript < 64;) {
+    for (const char *p = env; *p && s_nscript < (int)(sizeof s_script / sizeof s_script[0]);) {
         char item[64];
         size_t n = strcspn(p, ",");
         snprintf(item, sizeof item, "%.*s", (int)(n < 63 ? n : 63), p);
@@ -422,7 +438,7 @@ static void di_EnumDevices(void) {
     if (type != last_type || n != last_n) host_log("  DirectInput EnumDevices(classe %u) : %d périphérique(s)", type, n);
     last_type = type;
     last_n = n;
-    uint32_t inst = host_alloc(580, 1);
+    uint32_t inst = host_alloc(DIDI_SIZE, 1);
     for (int i = 0; i < n; i++) {
         fill_instance(inst, kinds[i], pads[i]);
         uint32_t args[2] = { inst, ref };
@@ -450,8 +466,9 @@ static const HostShim s_dinput[] = {
 
 static void w_DirectInput8Create(void) {
     s_trace = getenv("PES5_TRACE_INPUT") != NULL;
-    uint32_t obj = host_com_object("IDirectInput8A", s_dinput, 11, 0);
-    host_log("  DirectInput8Create(version 0x%X) -> DirectInput émulé", ARG(1));
+    s_wide = MEM8(ARG(2)) == 0x31;           /* IID_IDirectInput8W = {BF798031-…}, A = {BF798030-…} */
+    uint32_t obj = host_com_object("IDirectInput8", s_dinput, 11, 0);
+    host_log("  DirectInput8Create(version 0x%X, noms %s) -> DirectInput émulé", ARG(1), s_wide ? "UTF-16" : "8 bits");
     MEM32(ARG(3)) = obj;
     STDCALL_RET(5, DI_OK);
 }

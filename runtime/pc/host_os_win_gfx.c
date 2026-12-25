@@ -68,6 +68,22 @@ int host_os_key_down(uint32_t dik) {
     UINT vk = MapVirtualKeyA(scan, MAPVK_VSC_TO_VK_EX);
     return vk && (GetAsyncKeyState((int)vk) & 0x8000) != 0;
 }
+void host_os_key_name(uint32_t dik, char *out, uint32_t size) {
+    LONG lp = (LONG)(((dik & 0x7Fu) << 16) | (dik >= 0x80 ? (1u << 24) : 0u));
+    if (GetKeyNameTextA(lp, out, (int)size) <= 0) snprintf(out, size, "Touche 0x%02X", dik);
+}
+
+int host_os_pointer(float *u, float *v, uint32_t *buttons) {
+    POINT p;
+    if (!host_os_has_focus() || !GetCursorPos(&p) || !ScreenToClient(s_wnd, &p)) return 0;
+    if (p.x < 0 || p.y < 0 || p.x >= SCREEN_W || p.y >= SCREEN_H) return 0;
+    *u = (float)p.x / SCREEN_W;
+    *v = (float)p.y / SCREEN_H;
+    static const int vk[3] = {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON};
+    *buttons = 0;
+    for (int k = 0; k < 3; k++) if (GetAsyncKeyState(vk[k]) & 0x8000) *buttons |= 1u << k;
+    return 1;
+}
 
 /* La fenêtre appartient au thread qui l'a créée (celui d'OpenGL) : c'est lui qui en
  * traite les messages. */

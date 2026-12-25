@@ -55,6 +55,8 @@ static void w_inet_ntoa(void) { STDCALL_RET(1, 0); }
 /* iphlpapi */
 static void w_GetIpAddrTable(void) { STDCALL_RET(3, 50u); }      /* ERROR_NOT_SUPPORTED */
 static void w_GetAdaptersInfo(void) { STDCALL_RET(2, 50u); }
+/* wininet (PES4) : aucune connexion. */
+static void w_InternetGetConnectedState(void) { if (ARG(0)) MEM32(ARG(0)) = 0; STDCALL_RET(2, 0); }
 
 #define E(n) { #n, w_##n }
 const HostShim host_port_net_shims[] = {
@@ -63,7 +65,7 @@ const HostShim host_port_net_shims[] = {
     E(bind), E(connect), E(listen), E(accept), E(select), E(send), E(recv), E(sendto), E(recvfrom),
     E(setsockopt), E(getsockopt), E(ioctlsocket), E(shutdown), E(getsockname), E(getpeername),
     E(WSAAsyncSelect), E(WSAAsyncGetHostByName), E(WSACancelAsyncRequest), E(__WSAFDIsSet),
-    E(GetIpAddrTable), E(GetAdaptersInfo),
+    E(GetIpAddrTable), E(GetAdaptersInfo), E(InternetGetConnectedState),
 };
 #undef E
 const size_t host_port_net_shim_count = sizeof host_port_net_shims / sizeof host_port_net_shims[0];

@@ -1,0 +1,2 @@
+# Faux débuts de fonction (faux_debuts.py) : adresse, instruction coupée, vraie fonction
+008A56C1  # au milieu de 008A56BE, dans 008A52C0

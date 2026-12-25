@@ -17,9 +17,21 @@ static void make_parents(char *path) {
     }
 }
 
+/* Disposition « Standard » d'une manette, rangée dans l'exe : faite pour les manettes de 2004, elle
+ * mettait par exemple Start sur L2. Le jeu la reprend aussi quand on change de périphérique. Elle
+ * est remplacée en mémoire par celle du portage. */
+static void disposition_standard(void) {
+    static const uint8_t usine[24] = {0x0D,0x0E,0x0F,0x04,0x00,0x03,0x01,0x02,0x0B,0x0C,0x09,0x0A,0x08,0x05,0x06,0x07,
+                                      0x10,0x11,0x12,0x13,0x14,0x15,0x16,0x17};
+    uint8_t *t = (uint8_t *)G2H(JEU_DISPOSITION);
+    if (memcmp(t, usine, sizeof usine) != 0) { host_log("  *** disposition « Standard » absente de l'exe : laissée telle quelle"); return; }
+    memcpy(t, SETTINGS_PAD_MAP, sizeof usine);
+}
+
 void host_port_settings_prepare(void) {
     const char *e = getenv("PES5_PAD_PORTS");
     if (e && strcmp(e, "0") == 0) return;
+    disposition_standard();
     char path[600];
     host_port_map_path(SETTINGS_FICHIER, path, sizeof path);
 

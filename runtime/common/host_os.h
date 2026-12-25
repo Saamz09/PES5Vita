@@ -60,6 +60,12 @@ int      host_os_thread_create(void (*fn)(void *), void *arg, uint32_t stack_byt
 int      host_os_has_focus(void);
 /* Touche du clavier enfoncée (code DIK de DirectInput) ; toujours 0 sur la Vita. */
 int      host_os_key_down(uint32_t dik);
+/* Nom de cette touche sur le clavier de l'utilisateur (page de code 1252). */
+void     host_os_key_name(uint32_t dik, char *out, uint32_t size);
+/* Pointeur : souris du PC, doigt sur l'écran de la Vita. Position dans l'écran (0 à 1 du coin haut
+ * gauche au coin bas droit) et boutons enfoncés (1 gauche, 2 droit, 4 milieu). 0 s'il n'y a rien à
+ * lire (aucun doigt, fenêtre à l'arrière-plan) : le pointeur reste alors où il était. */
+int      host_os_pointer(float *u, float *v, uint32_t *buttons);
 /* Journalise la profondeur maximale atteinte dans la pile de chaque thread de l'hôte,
  * quand elle a augmenté (Vita ; rien sur PC). */
 void     host_os_stack_report(void);

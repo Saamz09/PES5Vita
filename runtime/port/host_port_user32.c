@@ -7,7 +7,9 @@
  *     Windows envoyait : WM_SHOWWINDOW, WM_ACTIVATEAPP, WM_ACTIVATE, WM_SETFOCUS, WM_SIZE ;
  *   - une file de messages sert PeekMessageA, PostMessageA, PostQuitMessage ;
  *   - l'écran est celui de la Vita : 960x544, 32 bits, 60 Hz.
- * Le clavier et la souris passent par DirectInput : GetAsyncKeyState & co renvoient 0. */
+ * Le clavier passe par DirectInput : GetKeyState & co ne connaissent que les boutons de la souris.
+ * La souris sert à quelques écrans, dont celui des touches, qui ne se règle pas autrement. Sur la
+ * Vita, c'est le doigt sur l'écran (host_os_pointer) : toucher un point, c'est y cliquer. */
 #include "host_port.h"
 
 #define S(p) ((char *)G2H(p))
@@ -256,7 +258,76 @@ static void w_ScreenToClient(void) {
     if (i >= 0) { MEM32(ARG(1)) -= (uint32_t)s_win[i].x; MEM32(ARG(1) + 4) -= (uint32_t)s_win[i].y; }
     STDCALL_RET(2, PORT_TRUE);
 }
-static void w_GetCursorPos(void) { MEM32(ARG(0)) = 0; MEM32(ARG(0) + 4) = 0; STDCALL_RET(1, PORT_TRUE); }
+/* Souris scriptée pour les essais : PES5_SOURIS="400:480:272,500:120:300:10,..." (image de début :
+ * x : y sur l'écran de 960x544 [: durée du clic en images, 6 par défaut]). */
+static struct { uint32_t image, duree; float u, v; } s_clics[64];
+static int s_nclics = -1;
+static void charge_clics(void) {
+    s_nclics = 0;
+    const char *p = getenv("PES5_SOURIS");
+    while (p && *p && s_nclics < (int)(sizeof s_clics / sizeof s_clics[0])) {
+        unsigned image, x, y, duree = 6;
+        if (sscanf(p, "%u:%u:%u:%u", &image, &x, &y, &duree) >= 3) {
+            s_clics[s_nclics].image = image; s_clics[s_nclics].duree = duree;
+            s_clics[s_nclics].u = (float)x / SCREEN_W; s_clics[s_nclics++].v = (float)y / SCREEN_H;
+        }
+        p += strcspn(p, ",");
+        p += *p == ',';
+    }
+}
+
+/* Position en pixels de l'écran virtuel et boutons, relus à chaque GetCursorPos : les jeux
+ * demandent ensuite les boutons. Au départ, dans le coin bas droit : la flèche ne se voit pas.
+ * Les jeux choisissent une ligne au survol, puis lisent le clic : un doigt arrive et appuie en même
+ * temps, donc le clic n'est donné que SURVOL images après, et dure au moins autant.
+ * Écran des touches (host_port_touches.c) : la manette mène aussi la flèche, et un clic donné
+ * pendant l'attente d'un bouton est précédé du clic droit qui y renonce. */
+#define SURVOL 2u
+static int32_t s_souris_x, s_souris_y;
+static uint32_t s_souris_b;
+static void lit_souris(void) {
+    static int servie;                 /* pas avant : la fenêtre change de taille au démarrage */
+    static uint32_t debut, appui;      /* appui en cours : première image, boutons */
+    static uint32_t delai;             /* images entre la position et le clic */
+    int i = win_index(s_main_hwnd);
+    if (i < 0) return;
+    if (!servie) { s_souris_x = s_win[i].x + s_win[i].w; s_souris_y = s_win[i].y + s_win[i].h; }
+    float u, v, x, y;
+    uint32_t b = 0, image = host_frame_count();
+    int lu = host_os_pointer(&u, &v, &b);
+    if (s_nclics < 0) charge_clics();
+    for (int k = 0; k < s_nclics; k++)
+        if (image >= s_clics[k].image && image < s_clics[k].image + s_clics[k].duree) { u = s_clics[k].u; v = s_clics[k].v; b = lu = 1; }
+    static float u0, v0;
+    int bouge = lu && (b || u != u0 || v != v0);       /* souris immobile : la manette garde la flèche */
+    if (bouge) { u0 = u; v0 = v; }
+    if (!bouge && host_port_touches_fleche(&x, &y, &b)) lu = 1;
+    else if ((lu = lu && host_port_image_point(u, v, &x, &y)) != 0 && b) host_port_touches_doigt(&x, &y);
+    if (lu) {
+        servie = 1;
+        s_souris_x = s_win[i].x + (int32_t)(x * (float)s_win[i].w);
+        s_souris_y = s_win[i].y + (int32_t)(y * (float)s_win[i].h);
+        if (b && !appui) {
+            debut = image;
+            appui = b;
+            delai = host_port_touches_attente() ? 2u * SURVOL : SURVOL;
+            host_log("  clic (boutons %u) en %d, %d de la fenêtre %d x %d (image %u)", b,
+                     s_souris_x - s_win[i].x, s_souris_y - s_win[i].y, s_win[i].w, s_win[i].h, image);
+        }
+    }
+    uint32_t age = image - debut;
+    s_souris_b = !appui ? 0 : age >= delai ? appui : delai > SURVOL && age < SURVOL ? 2u : 0;
+    if (!(lu && b) && age >= delai + SURVOL) appui = 0;
+}
+/* Boutons de la souris : VK_LBUTTON = 1, VK_RBUTTON = 2, VK_MBUTTON = 4. */
+static uint32_t bouton_souris(uint32_t vk) { return (vk == 1 || vk == 2 || vk == 4) && (s_souris_b & vk) ? 0x8000u : 0u; }
+
+static void w_GetCursorPos(void) {
+    lit_souris();
+    MEM32(ARG(0)) = (uint32_t)s_souris_x;
+    MEM32(ARG(0) + 4) = (uint32_t)s_souris_y;
+    STDCALL_RET(1, PORT_TRUE);
+}
 static void w_SetCursorPos(void) { STDCALL_RET(2, PORT_TRUE); }
 static void w_WindowFromPoint(void) { STDCALL_RET(2, s_main_hwnd); }
 static void w_SetCursor(void) { STDCALL_RET(1, 0); }
@@ -340,8 +411,8 @@ static void w_MsgWaitForMultipleObjects(void) {
     }
 }
 
-static void w_GetAsyncKeyState(void) { STDCALL_RET(1, 0); }
-static void w_GetKeyState(void) { STDCALL_RET(1, 0); }
+static void w_GetAsyncKeyState(void) { STDCALL_RET(1, bouton_souris(ARG(0))); }
+static void w_GetKeyState(void) { STDCALL_RET(1, bouton_souris(ARG(0))); }
 static void w_GetKeyboardState(void) { memset(G2H(ARG(0)), 0, 256); STDCALL_RET(1, PORT_TRUE); }
 static void w_GetKeyboardLayout(void) { STDCALL_RET(1, 0x040C040Cu); }
 
@@ -368,6 +439,13 @@ static void w_SelectObject(void) { STDCALL_RET(2, 0); }
 static void w_DeleteObject(void) { STDCALL_RET(1, PORT_FALSE); }
 static void w_DeleteDC(void) { STDCALL_RET(1, PORT_FALSE); }
 static void w_StretchDIBits(void) { STDCALL_RET(13, 0); }
+/* Texte en GDI (PES4 : discussion du jeu en ligne) : même règle, aucune police n'est créée. */
+static void w_CreateFontIndirectA(void) { STDCALL_RET(1, 0); }
+static void w_GetTextExtentPoint32W(void) { if (ARG(3)) { MEM32(ARG(3)) = 0; MEM32(ARG(3) + 4) = 0; } STDCALL_RET(4, PORT_FALSE); }
+static void w_TextOutW(void) { STDCALL_RET(5, PORT_FALSE); }
+static void w_SetTextColor(void) { STDCALL_RET(2, 0); }
+static void w_SetBkColor(void) { STDCALL_RET(2, 0); }
+static void w_SetBkMode(void) { STDCALL_RET(2, 1); }
 static void w_ImmGetContext(void) { STDCALL_RET(1, 0); }
 static void w_ImmAssociateContext(void) { STDCALL_RET(2, 0); }
 /* Modes annoncés au jeu (les mêmes que Direct3D, host_port_d3d8.c). */
@@ -462,6 +540,7 @@ const HostShim host_port_user32_shims[] = {
     E(UnregisterDeviceNotification), E(MessageBoxA), E(SetRect), E(wsprintfA),
     E(GetMessageA), E(SetCursorPos), E(CreateCompatibleDC), E(CreateDIBSection), E(SelectObject), E(DeleteObject),
     E(DeleteDC), E(StretchDIBits), E(ImmGetContext), E(ImmAssociateContext),
+    E(CreateFontIndirectA), E(GetTextExtentPoint32W), E(TextOutW), E(SetTextColor), E(SetBkColor), E(SetBkMode),
 };
 #undef E
 const size_t host_port_user32_shim_count = sizeof host_port_user32_shims / sizeof host_port_user32_shims[0];

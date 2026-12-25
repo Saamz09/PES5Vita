@@ -2,6 +2,21 @@
 
 ## Next version
 
+- Pro Evolution Soccer 4 (PC, 2004), as a third game, with `JEU=pes4`. It runs in 16:9 on PC, in French: full matches,
+  training, league, cup and Master League, with saves. On the Vita, a match runs at 57 to 58 fps (median) and keeps its
+  normal speed most of the time; it still freezes for up to half a second when a stoppage is skipped, while the game
+  moves every player to their place. This is experimental: it was made and tried with a single `PES4.exe`. See
+  `docs/pes4.md` (in French).
+- In 16:9 menus, 2D elements that a game parks just outside the 4:3 picture to hide them are no longer drawn on the
+  sides. This applies to all three games.
+- PES 4 and PES 5 only offer the languages whose files are in `dat/`. A missing language file no longer makes PES 4
+  wait forever at startup.
+- The buttons can be changed on the Vita, in all three games: the key settings screen only takes a mouse. The D-pad
+  now moves its pointer from line to line and ✕ clicks; the touch screen works too. "Standard" goes back to the Vita's
+  own layout.
+- The key settings screen shows the names of keys and buttons instead of question marks, in all three games.
+- PC version: fixed a rare crash inside the graphics driver when a 3D model was drawn right after 2D elements, whose
+  smaller vertex arrays were still enabled. A crash now writes its call stack to the log.
 - Pro Evolution Soccer 3 (PC, 2003), as a second game: the same tools and runtime now build either game, chosen with
   `JEU=pes3` (`JEU=pes5` is the default). It runs in 16:9 on PC and on the Vita. When the display falls behind, it
   skips frames in every quality setting, instead of slowing the whole match down. This is experimental: it was made

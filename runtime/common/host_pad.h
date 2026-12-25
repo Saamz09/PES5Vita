@@ -23,6 +23,16 @@ typedef struct {
     int16_t lx, ly, rx, ry;
 } HostPad;
 
+/* Noms affichés par l'écran « Config. des touches » (sans accent : le jeu ne sait pas les
+ * afficher), dans l'ordre A B X Y LB RB Back Start LS RS. */
+#ifdef __vita__
+#define HOST_PAD_PRODUCT "PS Vita"
+#define HOST_PAD_BUTTON_NAMES {"CROIX", "ROND", "CARRE", "TRIANGLE", "L", "R", "SELECT", "START", "L3", "R3"}
+#else
+#define HOST_PAD_PRODUCT "Manette Xbox (XInput)"
+#define HOST_PAD_BUTTON_NAMES {"A", "B", "X", "Y", "LB", "RB", "Back", "Start", "Stick gauche", "Stick droit"}
+#endif
+
 /* Identifiant d'instance DirectInput de la manette virtuelle i :
  * {50533256-4954-0041-8000-504144000000 + i} (« PS2VITA PAD »). Le même sert dans settings.dat. */
 static inline void host_pad_guid(int i, uint8_t out[16]) {
@@ -37,5 +47,7 @@ void host_pad_init(void);
 int host_pad_connected(int i);
 /* État de la manette i ; renvoie 0 si elle est débranchée. */
 int host_pad_read(int i, HostPad *out);
+/* Manette vue par l'écran « Réglages des touches » (runtime/port/host_port_touches.c). */
+void host_port_touches_manette(HostPad *p);
 
 #endif

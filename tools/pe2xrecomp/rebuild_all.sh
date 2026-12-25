@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Relance toute la chaîne de traduction de PES5.exe puis reconstruit pes5_pc.exe
-# (JEU=pes3 : pes3.exe, puis work/pes3/pes3_port.exe ; voir jeu.sh) :
+# (JEU=pes3 ou pes4 : pesN.exe, puis work/pesN/pesN_port.exe ; voir jeu.sh) :
 # désassemblage (avec les points d'entrée observés) -> traduction -> découpage -> tables -> compilation.
 # Durée : ~15 min. Usage (racine du projet, Git Bash) : bash tools/pe2xrecomp/rebuild_all.sh
 # SKIP_RECOMP=1 : repart du C brut existant (découpage et passes, ~20 s, puis compilation des lots modifiés).
@@ -10,7 +10,7 @@ cd "$(dirname "$0")/../.."
 PY="tools/venv/Scripts/python.exe -I -X utf8"
 source tools/pe2xrecomp/jeu.sh
 export JEU_NOM
-# Fichiers propres au jeu : sans suffixe pour PES5, « _pes3 » pour PES3.
+# Fichiers propres au jeu : sans suffixe pour PES5, « _pes3 » pour PES3, « _pes4 » pour PES4.
 SUF=""; [ "$JEU" = pes5 ] || SUF="_$JEU"
 mkdir -p $W
 

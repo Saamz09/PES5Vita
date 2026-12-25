@@ -184,6 +184,8 @@ Les variables `PES5_…` du runtime valent aussi pour PES 3 (`PES5_KEYS`, `PES5_
 Les durées du journal sont alors en temps de jeu : à `PES5_VITE=10`, « 5 000 ms » font une demi-seconde.
 PES 5 accéléré montre un écran noir de quelques secondes avant le coup d'envoi ; il n'existe pas à vitesse normale.
 `PES5_NATIVE_TEST=1` compare les fonctions natives à leur traduction.
+`PES5_SOURIS="4200:690:213,4500:700:94:10"` clique : image, x et y sur l'écran 960×544, durée en images.
+`PES5_LIRE=<adresse>,…@<image>` note dans le journal ces mots de la mémoire du jeu, à cette image.
 `PES5_BILAN="6300,6700"` détaille ces images dans le journal : pixels calculés et gardés, par groupe de dessins.
 `PES5_COMPARE=n@image` dessine deux fois une image sur 50, à partir de celle-ci, et note l'écart avec le réglage n
 de la mesure (1 : avec le test alpha sur la pelouse).
@@ -227,5 +229,8 @@ jeu qui limite, de peu, les passages les plus chargés. Aucune erreur du jeu dan
    `data_f.afs` (français, 553 Mo) et `over.afs`. Les autres langues sont dans `data_e`, `data_g`, `data_i` et
    `data_s.afs`. Sur PC, le jeu français tourne avec ces deux seuls fichiers.
 3. Vérifier que `ur0:data/libshacccg.suprx` est présent, comme pour PES 5.
+
+Les touches se changent à la croix ou en touchant l'écran, comme dans les deux autres jeux (voir
+[portage-vita.md](portage-vita.md#changer-les-touches-23-décembre-2026)).
 
 Sauvegardes : `ux0:data/pes3/sauvegarde/`. Journal : `ux0:data/pes3/journal.txt`.

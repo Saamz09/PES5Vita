@@ -20,11 +20,18 @@
 #include "host_pad.h"
 
 /* PES3 : même format sans les trois dernières valeurs, en version 1, dans « option.dat » à côté
- * de l'exe (sub_0042A6F0 ; valeurs par défaut : sub_0042A0C0 ; somme : sub_00429A60). */
+ * de l'exe (sub_0042A6F0 ; valeurs par défaut : sub_0042A0C0 ; somme : sub_00429A60).
+ * PES4 : mêmes 16 entrées que PES5, puis quatre octets à 0x80 (+0x2CC), 0x166B (+0x30C), le nom
+ * du joueur en ligne (+0x310) et la police de la discussion (+0x350), dans « settings.dat » à
+ * côté de l'exe (sub_00403280 ; valeurs par défaut : sub_004025F0 ; somme : sub_00401F30). */
 #if defined(JEU_PES3)
 #define SETTINGS_SIZE 0x2CC
 #define SETTINGS_VERSION 1
 #define SETTINGS_FICHIER JEU_DOSSIER "\\option.dat"
+#elif defined(JEU_PES4)
+#define SETTINGS_SIZE 0x390
+#define SETTINGS_VERSION 2
+#define SETTINGS_FICHIER JEU_DOSSIER "\\settings.dat"
 #else
 #define SETTINGS_SIZE 0x2D8
 #define SETTINGS_VERSION 2
@@ -82,7 +89,12 @@ static void settings_defaults(uint8_t *d) {
     kb[0] = 0;
     memcpy(kb + 4, SETTINGS_GUID_KEYBOARD, 16);
     memcpy(kb + 0x14, SETTINGS_KEYBOARD_MAP, 24);
-#if !defined(JEU_PES3)
+#if defined(JEU_PES4)
+    memset(d + 0x2CC, 0x80, 4);
+    d[0x30C] = 0x6B; d[0x30D] = 0x16;
+    memcpy(d + 0x310, "Joueur", 6);
+    memcpy(d + 0x350, "MS UI Gothic", 12);
+#elif defined(JEU_PES5)
     d[0x2CC] = 1; d[0x2D0] = 1; d[0x2D4] = 0x6B; d[0x2D5] = 0x16;
 #endif
 }

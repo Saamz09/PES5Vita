@@ -17,7 +17,7 @@ s = s[:i] + 'static int game_has_focus(void) { return host_os_has_focus(); }' + 
 rep('''        LONG lp = (LONG)(((dik & 0x7Fu) << 16) | (dik >= 0x80 ? (1u << 24) : 0u));
 ''', '')
 rep('''        if (GetKeyNameTextA(lp, name, sizeof name) <= 0) snprintf(name, sizeof name, "Touche 0x%02X", dik);''',
-    '''        snprintf(name, sizeof name, "Touche 0x%02X", dik);''')
+    '''        host_os_key_name(dik, name, sizeof name);''')
 rep('_stricmp(', 'strcasecmp(')
 rep('GetCurrentThreadId()', 'host_os_thread_id()')
 rep('''            UINT vk = MapVirtualKeyA(scan, MAPVK_VSC_TO_VK_EX);
@@ -37,5 +37,5 @@ head = '''/* DirectInput 8 de la couche portable : copie de runtime/pc/host_dinp
 '''
 s = head + s
 s = s.replace('UINT scan', 'uint32_t scan')
-open("runtime/port/host_port_dinput8.c", "w", encoding="utf-8").write(s)
+open("runtime/port/host_port_dinput8.c", "w", encoding="utf-8", newline="\n").write(s)
 print("host_port_dinput8.c écrit")

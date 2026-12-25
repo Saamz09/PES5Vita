@@ -32,16 +32,22 @@
 #define GUEST_NULL_GUARD  0x00010000u  /* 64 Ko non engagés : un déréférencement de NULL plante net */
 #define GUEST_IMAGE_BASE  0x00400000u  /* ImageBase de PES5.exe (pas de relocations) */
 #if defined(__vita__) || defined(HOST_LAYOUT_VITA)
-/* Vita (et pes5_port.exe, qui la simule sur PC) : 160 Mo en tout */
-#define GUEST_SPAN        0x0A000000u
-#define GUEST_HEAP_LO     0x03D00000u  /* tas : 80 Mo */
-#define GUEST_HEAP_HI     0x08D00000u
-#define GUEST_VMEM_LO     0x08D00000u  /* VirtualAlloc et piles des threads : 13 Mo */
-#define GUEST_VMEM_HI     0x09A00000u
-#define GUEST_STACK_LO    0x09A00000u  /* pile du thread principal : 1 Mo */
-#define GUEST_STACK_HI    0x09B00000u
-#define GUEST_TEB         0x09C00000u  /* faux TEB (fs:) */
-#define GUEST_PEB         0x09C01000u
+/* Vita (et <jeu>_port.exe, qui la simule sur PC) : 160 Mo en tout. L'image de PES4 occupe 78 Mo
+ * (71 Mo de données fixes) contre 59 Mo pour PES5 : tout ce qui suit l'image est décalé. */
+#if defined(JEU_PES4)
+#define GUEST_DECALAGE    0x01200000u  /* 18 Mo : 178 Mo en tout */
+#else
+#define GUEST_DECALAGE    0u
+#endif
+#define GUEST_SPAN        (0x0A000000u + GUEST_DECALAGE)
+#define GUEST_HEAP_LO     (0x03D00000u + GUEST_DECALAGE)  /* tas : 80 Mo */
+#define GUEST_HEAP_HI     (0x08D00000u + GUEST_DECALAGE)
+#define GUEST_VMEM_LO     (0x08D00000u + GUEST_DECALAGE)  /* VirtualAlloc et piles des threads : 13 Mo */
+#define GUEST_VMEM_HI     (0x09A00000u + GUEST_DECALAGE)
+#define GUEST_STACK_LO    (0x09A00000u + GUEST_DECALAGE)  /* pile du thread principal : 1 Mo */
+#define GUEST_STACK_HI    (0x09B00000u + GUEST_DECALAGE)
+#define GUEST_TEB         (0x09C00000u + GUEST_DECALAGE)  /* faux TEB (fs:) */
+#define GUEST_PEB         (0x09C01000u + GUEST_DECALAGE)
 #else
 /* PC : 512 Mo réservés (large marge pour le développement) */
 #define GUEST_SPAN        0x20000000u

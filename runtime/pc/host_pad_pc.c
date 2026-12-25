@@ -84,7 +84,8 @@ int host_pad_read(int i, HostPad *out) {
     memset(out, 0, sizeof *out);
     XState st;
     int ok = 0;
-    if (s_get && i >= 0 && i < HOST_PAD_MAX && s_get((DWORD)i, &st) == ERROR_SUCCESS) {
+    /* Un essai scripté ne doit rien recevoir de la vraie manette. */
+    if (!(i == 0 && s_nscript) && s_get && i >= 0 && i < HOST_PAD_MAX && s_get((DWORD)i, &st) == ERROR_SUCCESS) {
         out->buttons = st.Gamepad.wButtons;
         out->lt = st.Gamepad.bLeftTrigger;
         out->rt = st.Gamepad.bRightTrigger;

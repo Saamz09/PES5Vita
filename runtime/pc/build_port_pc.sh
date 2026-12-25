@@ -41,7 +41,7 @@ tools/venv/Scripts/python.exe -I tools/pe2xrecomp/gen_com_stubs.py \
   tools/venv/Lib/site-packages/ziglang/lib/libc/include/any-windows-any runtime/port/gen_d3d8_stubs.c d3d8
 tools/venv/Scripts/python.exe -I tools/pe2xrecomp/gen_com_stubs.py   tools/venv/Lib/site-packages/ziglang/lib/libc/include/any-windows-any runtime/port/gen_dmusic_stubs.c dmusic
 for f in host_port_imports host_port_kernel32 host_port_files host_port_user32 host_port_system host_port_d3d8 \
-         host_port_d3d8_dev host_port_d3d8_shader gen_d3d8_stubs gen_dmusic_stubs host_port_dinput8 host_port_net host_port_settings host_port_main; do
+         host_port_d3d8_dev host_port_d3d8_shader gen_d3d8_stubs gen_dmusic_stubs host_port_dinput8 host_port_net host_port_settings host_port_touches host_port_main; do
   $CC $INC -Wall -Wno-unused-function -c runtime/port/$f.c -o $OBJ/rt_$f.o
 done
 for f in host_os_win host_os_win_gfx host_pad_pc host_port_profile host_audio_pc port_test_main; do

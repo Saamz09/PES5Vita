@@ -220,24 +220,43 @@ uint32_t host_frame_count(void) { return D.frames; }
  * - s_wide : facteur d'élargissement, (largeur / hauteur de l'écran) / (4/3) ; 0 = format 4:3 partout ;
  * - g_pes5_largeur : le même pour le test « hors champ » du jeu (patch_c.py), 1 en 4:3 ;
  * - cibles plein écran : le tampon arrière, qui a la taille de l'écran, et les textures de
- *   scène, reconnues à leur surface de profondeur (0xE95468, sub_00411CE0). */
+ *   scène, reconnues à leur surface de profondeur (JEU_PROFONDEUR). */
 static float s_wide;
 extern volatile double g_pes5_largeur;      /* host_runtime.c */
 extern volatile uint32_t g_pes5_decoupe;    /* host_runtime.c, voir convert */
-#if defined(JEU_PES5)
-#define PES5_SCENE_DEPTH 0xE95468u
-#define PES5_PARTIE 0xB0E1D8u               /* jeu lancé : 1 dès la deuxième image (aussi lu par la boucle du jeu) */
-#define JEU_TRANCHES MEM32(0xE953CC)        /* tranches de 1/60 s comptées pour la dernière image */
-#define JEU_TRANCHES_TOTAL MEM32(0xE953C8)  /* leur cumul */
-#define JEU_TRANCHES_MODE  MEM32(0xE953C0)  /* 0 = automatique, n = n tranches par image, « strict » */
-#define JEU_PARTIE   MEM32(PES5_PARTIE)
-#define CAMERA_A_REFAIRE 0xE97FD0u          /* matrices de la caméra à refaire (sub_0042DCA0) */
-#else                                       /* PES3 dessine la scène droit sur le tampon arrière */
-#define JEU_TRANCHES MEM32(0xCC7E6C)        /* mêmes variables que PES5 (sub_00428AE0) */
+/* Variables du jeu lues ici. JEU_TRANCHES : tranches de 1/60 s comptées pour la dernière image, avec
+ * leur cumul et le mode demandé (0 = automatique, n = n tranches par image, « strict »).
+ * JEU_PARTIE : vrai quand le jeu est lancé (dès sa deuxième image). CAMERA_A_REFAIRE : matrices de la
+ * caméra à recalculer. JEU_PROFONDEUR : surface de profondeur de la scène, que PES4 et PES5 dessinent
+ * dans une texture (PES3 dessine droit sur le tampon arrière). JEU_VITESSE, JEU_VITESSE_REF,
+ * JEU_DEMANDEES : conditions de la boucle du jeu pour sauter des images (vitesse égale à sa valeur
+ * de référence, au plus une tranche demandée). */
+#if defined(JEU_PES5)                       /* sub_00410930, sub_00401BB0, sub_0042DCA0 */
+#define JEU_TRANCHES       MEM32(0xE953CC)
+#define JEU_TRANCHES_TOTAL MEM32(0xE953C8)
+#define JEU_TRANCHES_MODE  MEM32(0xE953C0)
+#define JEU_PARTIE         MEM32(0xB0E1D8)
+#define CAMERA_A_REFAIRE   0xE97FD0u
+#define JEU_PROFONDEUR     0xE95468u
+#define JEU_VITESSE        0xE95404u
+#define JEU_VITESSE_REF    0xAF8804u
+#define JEU_DEMANDEES      0xE953B0u
+#elif defined(JEU_PES4)                     /* sub_0042E120, sub_004019D0, sub_0091E870 */
+#define JEU_TRANCHES       MEM32(0x215D70C)
+#define JEU_TRANCHES_TOTAL MEM32(0x215D708)
+#define JEU_TRANCHES_MODE  MEM32(0x215D700)
+#define JEU_PARTIE         (MEM8(0xC1A92C) == 1)    /* état de la boucle principale */
+#define CAMERA_A_REFAIRE   0x23816C2u
+#define JEU_PROFONDEUR     0x215DCE8u
+#define JEU_VITESSE        0x215DCC0u
+#define JEU_VITESSE_REF    0x9A563Cu
+#define JEU_DEMANDEES      0x215DCACu
+#else                                       /* sub_00428AE0, sub_00402150, sub_004259C0 */
+#define JEU_TRANCHES       MEM32(0xCC7E6C)
 #define JEU_TRANCHES_TOTAL MEM32(0xCC7E68)
 #define JEU_TRANCHES_MODE  MEM32(0xCC7E60)
-#define JEU_PARTIE   (MEM8(0xACC7F0) == 1)  /* état de la boucle principale (sub_00402150) : 1 = jeu lancé */
-#define CAMERA_A_REFAIRE 0xCC7C92u          /* matrices de la caméra à refaire (sub_004259C0) */
+#define JEU_PARTIE         (MEM8(0xACC7F0) == 1)    /* état de la boucle principale */
+#define CAMERA_A_REFAIRE   0xCC7C92u
 #endif
 
 static const float IDENT[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
@@ -1021,8 +1040,13 @@ static void fvf_layout(uint32_t fvf, FvfLayout *L) {
  *   d'au plus 64 un bord de l'image 4:3 (titre des menus, barre des noms des équipes) : ce bord
  *   rejoint celui de l'écran ;
  * - texte défilant du bas des menus (g_pes5_decoupe) : découpé au bord de l'image 4:3, comme à
- *   l'origine (s_coupe, appliqué par ex_draw_fvf). */
-static int s_image, s_coupe;
+ *   l'origine (s_coupe, appliqué par ex_draw_fvf) ;
+ * - dans un menu (peu de dessins 3D), élément entièrement hors de l'image 4:3 : le jeu l'a rangé là
+ *   pour le cacher, il n'est pas dessiné (s_cache). Pendant une scène 3D, c'est un repère ou un nom
+ *   de joueur, à sa place dans l'image élargie. */
+#define DESSINS_SCENE 100u                    /* au moins autant de dessins par shader : scène 3D */
+static uint32_t s_dessins_3d, s_dessins_3d_prec;   /* image en cours, image précédente */
+static int s_image, s_coupe, s_cache;
 static Res *s_img_t;
 static float s_img_lo, s_img_hi, s_img_dx;
 static float *s_vx, *s_vy, *s_vu;             /* image fixe : x, y du jeu et u d'origine des sommets */
@@ -1035,7 +1059,7 @@ static void convert(const FvfLayout *L, const uint8_t *base, uint32_t stride, ui
     float w2 = 2.0f / (float)s_rt_w, h2 = 2.0f / (float)s_rt_h, W = (float)s_rt_w, H = (float)s_rt_h;
     float lo = 1e9f, hi = -1e9f, ylo = 1e9f, yhi = -1e9f;
     int bord_g = 0, bord_d = 0;
-    s_etire = s_image = 0;
+    s_etire = s_image = s_cache = 0;
     if (L->rhw && R.large && R.ecran && count) {
         for (uint32_t i = 0; i < count; i++) {
             float q[2];
@@ -1045,6 +1069,8 @@ static void convert(const FvfLayout *L, const uint8_t *base, uint32_t stride, ui
             if (q[1] < ylo) ylo = q[1];
             if (q[1] > yhi) yhi = q[1];
         }
+        s_cache = (hi <= 0.0f || lo >= W) && s_dessins_3d < DESSINS_SCENE && s_dessins_3d_prec < DESSINS_SCENE;
+        if (s_cache) return;
         Res *t = R.tex[0] && s_res[R.tex[0]].kind == RK_TEX ? &s_res[R.tex[0]] : NULL;
         int pleine = fabsf(lo) < 0.01f && fabsf(hi - W) < 0.01f;
         if (t && !(t->usage & 1u) && t->w >= 256 && t->h >= 256 && pleine && fabsf(ylo) < 0.01f && fabsf(yhi - H) < 0.01f)
@@ -1254,6 +1280,7 @@ static void ex_draw_fvf(const uint32_t *a, const uint8_t *pay) {
     bind_target();
     const uint16_t *idx = nidx ? (const uint16_t *)pay : NULL;
     convert(&L, pay + ((nidx * 2u + 7u) & ~7u), stride, nverts);
+    if (s_cache) return;
     s_coupe = a[5] && L.rhw && R.large && R.ecran;
     if (s_coupe) {                                    /* bord de l'image 4:3, en pixels réels */
         float k = 1.0f / s_wide, pw = (float)s_rt_pw;
@@ -1346,6 +1373,8 @@ static void present_to_screen(int mesuree) {
 }
 
 static void ex_present(uint32_t frame, uint32_t shot) {
+    s_dessins_3d_prec = s_dessins_3d;
+    s_dessins_3d = 0;
     if (shot) capture(frame);
     if (mesure_gpu() && frame % 20 == 0) {
         uint64_t t0 = host_os_perf_counter();
@@ -1535,6 +1564,23 @@ static Prog *prog_lookup(int vs, int fs) {
     return last = p;
 }
 
+/* Passe aux dessins par shader. Un pilote de PC recopie tous les tableaux actifs jusqu'au plus grand indice
+ * du dessin : ceux du dernier dessin sans shader, plus courts, seraient lus au-delà de leur fin. vitaGL les
+ * tient à part et ne les lit pas. */
+static void enter_programmable(void) {
+    if (s_in_program) return;
+    s_in_program = 1;
+#if !defined(__vita__)
+    glDisableClientState(GL_VERTEX_ARRAY);
+    glDisableClientState(GL_COLOR_ARRAY);
+    for (int u = 0; u < s_units; u++) {
+        glClientActiveTexture(GL_TEXTURE0 + (GLenum)u);
+        glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    }
+    glClientActiveTexture(GL_TEXTURE0);
+#endif
+}
+
 /* Revient au pipeline fixe (dessins sans shader, présentation à l'écran). */
 static void leave_programmable(void) {
     if (!s_in_program) return;
@@ -1630,7 +1676,7 @@ static Prog *vs_begin(VsEntry **out) {
     if (!p) return NULL;
     apply_raster();
     if (s_cur_prog != p->prog) { glUseProgram(p->prog); s_cur_prog = p->prog; }
-    s_in_program = 1;
+    enter_programmable();
     static struct { Zone z; float minz, maxz; } last_vp;
     s_etire = 0;
     Zone z = zone_of(R.vp.x, R.vp.y, R.vp.w, R.vp.h);
@@ -1661,6 +1707,7 @@ static Prog *vs_begin(VsEntry **out) {
     if (p->u_aref != -1 && p->aref != ar) { glUniform1f(p->u_aref, ar); p->aref = ar; }
     *out = v;
     st_add(ST_VS_DRAWS, 1);
+    s_dessins_3d++;
     return p;
 }
 
@@ -2113,6 +2160,15 @@ static void format_init(void) {
     s_wide = s_veut_large && f > 1.02f ? f : 0.0f;
 }
 
+/* L'image 4:3 du jeu est au centre de l'écran dans les deux formats (voir « Format 16/9 »). */
+int host_port_image_point(float u, float v, float *x, float *y) {
+    if (!s_screen_w || !D.bb_w) return 0;
+    float sx = (float)s_screen_w / (float)D.bb_w, sy = (float)s_screen_h / (float)D.bb_h, k = sx < sy ? sx : sy;
+    *x = (u - 0.5f) * sx / k + 0.5f;
+    *y = (v - 0.5f) * sy / k + 0.5f;
+    return 1;
+}
+
 static void render_main(void *arg) {
     (void)arg;
     STORE(s_render_tid, host_os_thread_id());
@@ -2265,16 +2321,14 @@ static void dv_Reset(void) {
  * exécuter les dessins, effacements, textures et tampons, et la présentation. */
 static struct { uint64_t t, cpu, rcpu, calls, rec, wait, st[ST_N]; uint32_t ring, tours; } s_last;
 extern volatile uint32_t g_pes5_tours;      /* tours de la boucle du jeu (patch_c.py) */
-/* Rythme du jeu (PES5 : sub_00410930, PES3 : sub_00428AE0, appelée juste avant Present) : à chaque image affichée, le
+/* Rythme du jeu (régulateur du jeu, appelé juste avant Present) : à chaque image affichée, le
  * mode demandé (JEU_TRANCHES_MODE) et le nombre de tranches comptées (JEU_TRANCHES).
  * Cases : automatique, strict 1 tranche demandée avec 1, 2, 3, 4+ tranches comptées, strict 2+ demandées. */
 static uint32_t s_pace[6], s_pace_slots_last;
-#if defined(JEU_PES5)
-/* Images où la boucle du jeu (sub_00401BB0) peut sauter des images : partie en cours
- * (0xB0E1D8), vitesse du jeu (float 0xE95404) égale à sa valeur de référence (0xAF8804),
- * au plus une tranche demandée (0xE953B0). */
+#if defined(JEU_VITESSE)
+/* Images où la boucle du jeu peut sauter des images (conditions ci-dessus). */
 static uint32_t s_skip_ok;
-static float pes5_f32(uint32_t a) { union { uint32_t u; float f; } v = { MEM32(a) }; return v.f; }
+static float jeu_f32(uint32_t a) { union { uint32_t u; float f; } v = { MEM32(a) }; return v.f; }
 #endif
 /* Dessins par shader par image sur la dernière fenêtre de 300 images (plus de 100 : match) ;
  * lu par le profileur de la Vita (host_profile_vita.c). */
@@ -2308,10 +2362,9 @@ static void prof_report(uint32_t frames) {
         host_log("  rythme du jeu : %.1f tranches comptées/s ; images (sur %u) : automatique %u, strict %u + %u + %u + %u "
                  "(1, 2, 3, 4+ tranches), strict à 2+ tranches demandées %u", sps, frames,
                  s_pace[0], s_pace[1], s_pace[2], s_pace[3], s_pace[4], s_pace[5]);
-#if defined(JEU_PES5)
+#if defined(JEU_VITESSE)
         host_log("  saut d'images possible sur %u images ; maintenant : partie %u, vitesse %.3f (référence %.3f), "
-                 "tranches demandées %u, mode 0x%X", s_skip_ok, MEM32(0xB0E1D8), pes5_f32(0xE95404), pes5_f32(0xAF8804),
-                 MEM32(0xE953B0), (unsigned)(uint8_t)MEM8(0xE9551D));
+                 "tranches demandées %u", s_skip_ok, JEU_PARTIE, jeu_f32(JEU_VITESSE), jeu_f32(JEU_VITESSE_REF), MEM32(JEU_DEMANDEES));
 #endif
         host_log("  temps par image : %.1f ms ; jeu : enregistrement des dessins %.1f + attente du rendu %.1f + reste %.1f "
                  "(code du jeu…), calcul %.0f %% ; rendu (%s) : dessins %.1f + effacements %.1f + textures %.1f + "
@@ -2349,7 +2402,7 @@ static void prof_report(uint32_t frames) {
     s_last.t = t; s_last.cpu = cpu; s_last.rcpu = rcpu; s_last.calls = calls;
     s_last.rec = s_front_rec; s_last.wait = s_front_wait; s_last.ring = s_wcur; s_last.tours = tours;
     s_pace_slots_last = JEU_TRANCHES_TOTAL; memset(s_pace, 0, sizeof s_pace);
-#if defined(JEU_PES5)
+#if defined(JEU_VITESSE)
     s_skip_ok = 0;
 #endif
     memcpy(s_last.st, st, sizeof st);
@@ -2480,8 +2533,8 @@ static void dv_Present(void) {
 #endif
     {   uint32_t n = JEU_TRANCHES_MODE, k = JEU_TRANCHES;
         s_pace[n == 0 ? 0 : n >= 2 ? 5 : k >= 4 ? 4 : k == 0 ? 1 : k]++;
-#if defined(JEU_PES5)
-        if (MEM32(0xB0E1D8) && MEM32(0xE95404) == MEM32(0xAF8804) && MEM32(0xE953B0) <= 1) s_skip_ok++;
+#if defined(JEU_VITESSE)
+        if (JEU_PARTIE && MEM32(JEU_VITESSE) == MEM32(JEU_VITESSE_REF) && MEM32(JEU_DEMANDEES) <= 1) s_skip_ok++;
 #endif
     }
     uint32_t shot = 0, *a;
@@ -2605,8 +2658,8 @@ static void dv_SetRenderTarget(void) {
     uint32_t rt = ARG(1), ds = ARG(2);
     uint32_t a[3] = { rt ? (uint32_t)IDX_OF(rt) : 0u, ds ? (uint32_t)IDX_OF(ds) : 0u, 0 };
     a[2] = (a[0] ? (int)a[0] : D.rt) == D.bb_surf;
-#if defined(JEU_PES5)
-    a[2] |= ds && ds == MEM32(PES5_SCENE_DEPTH);
+#if defined(JEU_PROFONDEUR)
+    a[2] |= ds && ds == MEM32(JEU_PROFONDEUR);
 #endif
     put_state(C_RT, 3, a, NULL, 0);
     STDCALL_RET(3, D3D_OK_);

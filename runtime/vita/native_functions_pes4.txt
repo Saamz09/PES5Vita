@@ -1,0 +1,25 @@
+# Fonctions de PES4 remplacées par une version écrite à la main (runtime/common/host_native.c,
+# adresses : host_native_jeu.h). Vérifiées contre leur traduction par PES5_NATIVE_TEST=1 (PC).
+008ED448 _ftol2 : st(0) tronqué vers zéro dans edx:eax
+008F691D floor
+00910260 D3DXMatrixMultiply (version SSE)
+0090FF60 D3DXVec3TransformNormal (version SSE)
+00911370 D3DXQuaternionMultiply (version SSE)
+00910010 D3DXVec3Transform (version SSE : vecteur à 3 composantes, sortie à 4)
+009101B0 D3DXVec4Transform (version SSE)
+008FEA97 relais de d3dx8 vers D3DXMatrixMultiply (table 0xACC99C)
+008FFD2B relais de d3dx8 vers D3DXQuaternionMultiply (table 0xACC9DC)
+008FE4AB relais de d3dx8 vers D3DXVec3TransformNormal (table 0xACC9A8)
+008FE485 relais de d3dx8 vers D3DXVec3Transform (table 0xACC994)
+008FE90E relais de d3dx8 vers D3DXVec4Transform (table 0xACC998)
+0044AAE0 conversion d'une texture 8 bits stockée par blocs de 16 x 16 (format PS2) en lignes
+00443140 conversion d'une texture 8 bits à palette en 32 bits
+00442780 palette de 256 couleurs : ordre PS2, rouge et bleu échangés, alpha doublé
+0044A4C0 test de visibilité d'un objet, version SSE (coins de sa boîte par la matrice 0x223ED60)
+0067B290 décodage d'un nombre en virgule fixe (coordonnées compactées des sprites et du texte)
+008ED990 __allmul : multiplication 64 bits
+008EE4D0 __aulldiv : division 64 bits non signée
+008EE430 __aulldvrm : division 64 bits non signée avec reste
+006B75E0 direction (16 bits) d'un point vers un autre, quatre flottants
+0068DDE0 direction (16 bits) d'un vecteur entier, par la table 0x9DB770
+006B7610 carré de la distance entre deux points entiers

@@ -58,6 +58,15 @@ construit pas encore : les commandes, et ce qui a été essayé, sont dans [docs
 Il a été fait et essayé avec un seul `PES3.exe`. Une autre édition ou un autre correctif du jeu ne marchera sans doute
 pas tel quel.
 
+## Pro Evolution Soccer 4 (expérimental)
+
+**Pro Evolution Soccer 4** (PC, 2004) est le troisième jeu construit par les mêmes outils et le même runtime. Sur la
+Vita, en 16/9 et en français, des matchs complets tournent à la vitesse normale du jeu, à 58 images par seconde en
+médiane. Quand une faute ou une touche est passée vite, l'image se fige 0,3 à 0,5 s, le temps que le jeu replace tous
+les joueurs. Comme pour PES 3, `construire.sh` ne le construit pas encore : voir [docs/pes4.md](docs/pes4.md).
+
+Il a été fait et essayé avec un seul `PES4.exe` : la même réserve s'applique.
+
 ## Ce qu'il faut
 
 **Le jeu**
@@ -140,6 +149,11 @@ chaque partie est écrit dans `ux0:data/pes5/journal.txt`.
 | L2 / R2 | surface tactile arrière, moitié gauche / moitié droite |
 | L3 / R3 | coins bas de l'écran tactile, à gauche / à droite |
 
+Pour changer les touches : Options, « Configuration des touches », puis ✕ sur la manette. Choisissez la ligne à changer
+avec la croix, appuyez sur ✕, puis sur le nouveau bouton. Terminez par ✕ sur « OK » ; « Standard » revient aux touches
+de départ. Les lignes peuvent aussi être touchées à l'écran. « OK » mène à l'écran des actions : ✕ sur une action (tir,
+passe courte…), puis ✕ sur une autre, les échange.
+
 Pour quitter : « FERMER » dans le menu principal, puis « Oui ».
 
 ## Fichiers de réglage facultatifs
@@ -182,6 +196,7 @@ Le même code traduit tourne aussi sur PC, ce qui aide à vérifier la traductio
 - [docs/adaptation-xboxrecomp.md](docs/adaptation-xboxrecomp.md) : l'adaptation de xboxrecomp à un exe Windows ;
 - [docs/runtime-pc.md](docs/runtime-pc.md) : le runtime PC ;
 - [docs/pes3.md](docs/pes3.md) : PES 3, le deuxième jeu ;
+- [docs/pes4.md](docs/pes4.md) : PES 4, le troisième jeu ;
 - [docs/environnement.md](docs/environnement.md) : l'environnement de développement.
 
 Les changements de chaque version : [CHANGELOG.md](CHANGELOG.md) (en anglais).
@@ -198,5 +213,5 @@ Les changements de chaque version : [CHANGELOG.md](CHANGELOG.md) (en anglais).
   sont indiquées dans [docs/environnement.md](docs/environnement.md#logiciels-tiers).
 
 Le code de ce dépôt est sous [licence MIT](LICENSE). Elle ne couvre ni le jeu ni ce qui en est tiré : Pro Evolution
-Soccer 3 et 5 sont © Konami, et leurs fichiers, leur code et les paquets Vita construits à partir d'eux ne font pas
+Soccer 3, 4 et 5 sont © Konami, et leurs fichiers, leur code et les paquets Vita construits à partir d'eux ne font pas
 partie de ce projet.

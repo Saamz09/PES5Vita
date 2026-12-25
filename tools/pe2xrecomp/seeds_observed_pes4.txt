@@ -1,0 +1,49 @@
+# Points d'entrée de pes4.exe que le désassembleur ne voit pas : find_entry_candidates.py, find_imm_entries.py,
+# find_table_entries.py, find_math_table_entries.py, puis adresses notées à l'exécution.
+# Jamais une branche de `switch` : la graine couperait la fonction en deux et rendrait les autres branches introuvables.
+0x004A4B30
+0x004AEA00
+0x004B0CB0
+0x00506E40
+0x005A6EF0
+0x00616470
+0x0061CA20
+0x006317F0
+0x00631800
+0x00631810
+0x00631820
+0x00631830
+0x00633240
+0x00633250
+0x00633260
+0x0063C6B0
+0x0063C6C0
+0x0063C6D0
+0x0063C6E0
+0x0063D990
+0x0063D9A0
+0x0063D9B0
+0x0063D9C0
+0x00641C40
+0x00641C50
+0x00641C60
+0x00641C70
+0x00641C80
+0x00686970
+0x0079C420
+0x008447E0
+0x008F6134
+0x008F61D6
+0x0099D820
+0x0099EF00
+0x009A4310
+0x009A4380
+0x009A43C0
+0x009A43E0
+0x009A43F0
+0x008EEE78
+# Hors de toute fonction : fins de la copie à reculons de memmove, cible d'un saut derrière une table, mi-temps (table 00ABF100)
+0x008EC718
+0x008EC744
+0x006711A0
+0x0079C2A0

@@ -201,6 +201,28 @@ Essayé sur la console : L2/R2 le 30 novembre 2026, L3/R3 le 1er décembre 2026.
 
 **Diagnostics** (30 novembre 2026) : `captures.txt` est renommé en `captures.txt.desactive` sur la Vita. Ces captures BMP bloquaient le jeu de 0,4 à 1,8 s chacune ; remettre le nom d'origine les réactive.
 
+### Changer les touches (23 décembre 2026)
+
+L'écran « Réglages des touches » des trois jeux n'accepte que la souris pour choisir le bouton à changer. Le portage répondait « position 0, aucun clic » : le changement était impossible. L'écran tactile sert maintenant de souris, bouton gauche enfoncé tant que le doigt est posé, sauf dans les deux coins de L3 et R3 (`host_os_pointer`, puis `host_port_user32.c`) :
+- **survol avant le clic** : les jeux choisissent la ligne au survol, puis lisent le clic. Un doigt arrive et appuie en même temps ; PES 4 rangeait alors le bouton hors de sa table, dans l'identifiant de la manette, et l'écran restait bloqué. Le clic n'est donné que deux images après la position, et dure au moins autant ;
+- **surface arrière** : tant qu'un doigt touche l'écran, et jusqu'à ce qu'elle soit relâchée, elle ne donne ni L2 ni R2. Sinon, la main qui tient la console choisirait L2 ou R2 à la place du bouton voulu ;
+- **« Standard »** : la disposition d'usine des jeux est prévue pour d'autres manettes (Start sur L2, par exemple). `host_port_settings.c` la remplace en mémoire par celle du portage, avant le démarrage du jeu.
+
+**Premier essai sur la console, dans PES 4 : échec.** Les 65 touchers sont bien arrivés, mais aucune touche n'a changé. Rejoués sur PC, ils montrent deux raisons :
+- après le choix d'une ligne, le jeu attend un bouton et ignore tous les autres clics gauches, même sur « OK ». Seul un clic droit y renonce, et la Vita n'en avait pas ;
+- les lignes font 3 mm de haut, et un toucher juste sous « OK » ne compte pas.
+
+`host_port_touches.c` rend l'écran utilisable sans souris. Il lit dans la mémoire du jeu les zones cliquables et l'état de l'écran, donc il n'agit nulle part ailleurs :
+- **à la manette** : la croix ou le stick gauche mène la flèche de ligne en ligne, ✕ clique. Le jeu voit pendant ce temps une manette au repos ;
+- **au doigt** : un toucher vise la zone la plus proche, et un toucher pendant l'attente envoie d'abord le clic droit ;
+- **boutons déjà tenus** : le ✕ du clic, ou un doigt posé derrière la console, ne compte comme nouveau bouton qu'une fois relâché puis appuyé de nouveau.
+
+Essayé sur PC dans les trois jeux, à la manette simulée et avec des clics simulés : échange de deux boutons depuis les options et depuis la pause d'un match, « Standard », message du jeu quand une direction manque, changement de ligne pendant l'attente. L'échange est relu au lancement suivant dans PES 3 et PES 4.
+
+Sur la console, le 23 décembre au soir : la croix change de ligne (PES 3) et ✕ sur « OK » referme l'écran (PES 3 et PES 4). Au quatrième essai de PES 4, le même soir, « Accélération » et « Commandes spéciales » ont été échangées (R1 et R2) dans le second écran, décrit ci-dessous, et l'échange est dans le fichier d'options. Dans le premier écran, aucun bouton n'a encore été changé sur la console.
+
+« OK » mène à un second écran, « Configuration des touches », qui échange deux actions (tir, passe courte…) : ✕ sur la première, ✕ sur la seconde. Il est fait pour la manette et marche sans rien ajouter : échange et enregistrement vérifiés sur PC dans les trois jeux. C'est pour y aller d'un seul ✕ que la flèche du premier écran part de « OK ». La faire partir de la première ligne a été essayé et abandonné : un double appui sur ✕ y donnait ✕ à une autre ligne.
+
 ## La 3D des matchs ✅ (18 novembre 2026)
 
 **La 3D du jeu s'affiche sur la Vita** : stade, public, panneaux, joueurs animés et interface, dans une scène de tir au but (captures des images 2700, 3600 et 4500). Aucune erreur de compilation de shader. Sur PC, la même couche affiche un match complet, de 534 dessins par shader par image, à 56 images/s.
@@ -229,7 +251,7 @@ Le thread de rendu calcule 86 à 90 % du temps : **c'est le code du jeu qui limi
 
 But : accélérer le code du jeu, qui prenait 52 à 58 ms par image dans une scène de tir au but.
 
-**Profileur** (`runtime/pc/host_port_profile.c`, PC seulement) : `PES5_PROFILE=5000-7400` interrompt le thread principal à intervalles irréguliers de 0,5 à 1,5 ms (un `Sleep` se calerait sur le rythme du jeu), note la fonction traduite en cours et écrit `profil.txt`. En match, le coût est très étalé : 47 fonctions font la moitié du temps du jeu, 258 en font 80 %. En tête : `_ftol2` (6 %), puis un arrondi de la bibliothèque C (environ 4 % avec ses sous-fonctions) et des calculs de matrices de D3DX.
+**Profileur** (`runtime/pc/host_port_profile.c`, PC seulement ; avec `PES5_PROFILE_LONGUES=22`, seules les images de 22 ms ou plus sont comptées, pour trouver la cause d'un arrêt, et leurs fonctions appelantes sont classées dans `profil_appels.txt` ; à lancer machine libre, car des essais en parallèle allongent les images) : `PES5_PROFILE=5000-7400` interrompt le thread principal à intervalles irréguliers de 0,5 à 1,5 ms (un `Sleep` se calerait sur le rythme du jeu), note la fonction traduite en cours et écrit `profil.txt`. En match, le coût est très étalé : 47 fonctions font la moitié du temps du jeu, 258 en font 80 %. En tête : `_ftol2` (6 %), puis un arrondi de la bibliothèque C (environ 4 % avec ses sous-fonctions) et des calculs de matrices de D3DX.
 
 Ce qui a changé :
 - **Registres gardés dans le processeur** : le code traduit est compilé avec `-fstrict-aliasing`, et les registres x86 sont déclarés `unsigned long` et `long` alors que la mémoire du jeu reste en `uint32_t` et `int` (`gen_recomp_cpu.py`). GCC sait alors qu'une écriture en mémoire du jeu, toujours faite par un accès `volatile`, ne touche pas `eax` ou `esp`. Il les garde dans de vrais registres au lieu de les relire après chaque accès. Code du jeu : 32,0 Mo au lieu de 37,7 Mo.
@@ -462,6 +484,7 @@ Les matchs ne se ressemblent pas (équipes, stade, phases de jeu) : ce match-ci 
 - `tools/pe2xrecomp/prof_marks.py` copie le C traduit en ajoutant une écriture de l'adresse de la fonction dans la case 376 du bloc de registres du thread, libre jusque-là. Cette écriture a lieu à l'entrée de chaque fonction et après chaque appel.
 - `recomp_lookup_kernel` y écrit aussi l'adresse 0xFE…… des fonctions de la couche hôte (Direct3D, fichiers…).
 - `runtime/vita/host_profile_vita.c` (avec `PES5_PROFIL`) lit cette case pour le thread du jeu toutes les 0,5 à 1,5 ms. Les échantillons en match sont ceux des fenêtres à plus de 100 dessins par shader. Le classement est écrit toutes les 10 s dans `ux0:data/pes5/profil.txt`, avec le nom des fonctions de la couche hôte.
+- Arrêts (depuis le 23 décembre 2026) : quand une image du match dure plus de 150 ms, chaque échantillon relève aussi les fonctions appelantes, d'après les adresses de retour de la pile du jeu. À la fin de l'arrêt, le détail est ajouté à `profil_arrets.txt`, un bloc par arrêt.
 
 **Registres x86 en variables locales** (`tools/pe2xrecomp/regs_locaux.py`, après `x87_regs.py` dans `rebuild_all.sh`) :
 - dans le C traduit, `eax`, `esp`… sont des variables globales, et GCC ne sait pas reporter leur écriture d'un bloc de base à l'autre. Chaque affectation devenait donc une écriture dans le bloc de registres : 8 % des instructions ARM du code traduit écrivaient dans ce bloc, et 5 % le relisaient ;

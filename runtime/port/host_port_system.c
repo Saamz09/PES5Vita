@@ -2,7 +2,9 @@
  *
  * Registre : la clé HKLM\SOFTWARE\KONAMIPES5\PES5 de l'installation, simulée :
  *   installdir = C:\PES5\ (dossier virtuel des données, voir host_port_files.c)
- *   installfrom = C:\PES5\ ; lang_e, lang_f, lang_g, lang_i, lang_s = 1
+ *   installfrom = C:\PES5\ ; lang_e, lang_f, lang_g, lang_i, lang_s = 1 pour les langues dont les
+ *   fichiers sont là, 0 pour les autres : le jeu ne propose que les premières, et n'attend pas
+ *   sans fin un fichier absent
  * Un fichier facultatif <dossier du jeu>/registre.txt peut ajouter ou remplacer des
  * valeurs, une par ligne : « nom=texte » ou « nom=dword:123 ». Les écritures du jeu
  * sont ignorées (journalisées). Toute valeur inconnue demandée est journalisée. */
@@ -152,6 +154,16 @@ static void w_SHGetPathFromIDListA(void) {
     STDCALL_RET(2, PORT_TRUE);
 }
 
+/* Nom proposé au jeu en ligne (PES4) : jamais celui de l'utilisateur ni de l'appareil. */
+static void nom_neutre(uint32_t buf, uint32_t taille, uint32_t compte_nul) {
+    static const char nom[] = "Joueur";
+    if (buf) memcpy(G2H(buf), nom, sizeof nom);
+    if (taille) MEM32(taille) = (uint32_t)sizeof nom - 1u + compte_nul;
+    STDCALL_RET(2, PORT_TRUE);
+}
+static void w_GetUserNameA(void) { nom_neutre(ARG(0), ARG(1), 1u); }
+static void w_GetComputerNameA(void) { nom_neutre(ARG(0), ARG(1), 0u); }
+
 /* ===================== ole32 ===================== */
 
 static void w_CoTaskMemAlloc(void) { STDCALL_RET(1, host_alloc(ARG(0), 0)); }
@@ -200,6 +212,7 @@ const HostShim host_port_system_shims[] = {
     E(RegOpenKeyExA), E(RegOpenKeyA), E(RegCreateKeyExA), E(RegQueryValueExA), E(RegSetValueExA), E(RegCloseKey),
     E(SHGetMalloc), E(SHGetSpecialFolderLocation), E(SHGetPathFromIDListA),
     E(CoTaskMemAlloc), E(CoTaskMemFree), E(CoFreeUnusedLibraries), E(CoCreateInstance),
+    E(GetUserNameA), E(GetComputerNameA),
 };
 #undef E
 const size_t host_port_system_shim_count = sizeof host_port_system_shims / sizeof host_port_system_shims[0];
@@ -207,7 +220,19 @@ const size_t host_port_system_shim_count = sizeof host_port_system_shims / sizeo
 void host_port_system_init(void) {
     set_value("installdir", REG_SZ_, PORT_GAME_DIR "\\", 0);
     set_value("installfrom", REG_SZ_, PORT_GAME_DIR "\\", 0);
-    static const char *langs[] = {"lang_e", "lang_f", "lang_g", "lang_i", "lang_s"};
-    for (int i = 0; i < 5; i++) set_value(langs[i], REG_DWORD_, NULL, 1);
+    static const char langues[] = "efgis";
+    char liste[16] = "";
+    for (int i = 0; i < 5; i++) {
+        char nom[] = "lang_?", fichier[32], chemin[600];
+        int dossier;
+        int64_t taille;
+        nom[5] = langues[i];
+        snprintf(fichier, sizeof fichier, JEU_FICHIER_LANGUE, langues[i]);
+        snprintf(chemin, sizeof chemin, "%s/%s", host_os_game_dir(), fichier);
+        int la = host_os_stat(chemin, &dossier, &taille) == 0 && !dossier;
+        set_value(nom, REG_DWORD_, NULL, (uint32_t)la);
+        if (la) snprintf(liste + strlen(liste), sizeof liste - strlen(liste), " %c", langues[i]);
+    }
+    host_log("Langues installées :%s", *liste ? liste : " aucune");
     load_registry_file();
 }

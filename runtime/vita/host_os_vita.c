@@ -326,6 +326,7 @@ void host_os_thread_info(uint32_t tid, char *out, size_t size, uint64_t *cpu_us)
 
 int host_os_has_focus(void) { return 1; }
 int host_os_key_down(uint32_t dik) { (void)dik; return 0; }
+void host_os_key_name(uint32_t dik, char *out, uint32_t size) { snprintf(out, size, "Touche 0x%02X", (unsigned)dik); }
 
 const char *host_os_exe_file(void) { return DATA_DIR "/" JEU_EXE; }
 const char *host_os_game_dir(void) { return DATA_DIR; }

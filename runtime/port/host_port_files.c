@@ -389,6 +389,7 @@ static void fill_find_data(uint32_t p, const char *name, int is_dir, int64_t siz
 }
 
 static int find_next(int i, uint32_t data) {
+    if (!s_finds[i].dir) return 0;                /* nom exact, déjà rendu */
     char name[260];
     int is_dir = 0;
     int64_t size = 0;
@@ -414,8 +415,19 @@ static void w_FindFirstFileA(void) {
     s_finds[i].used = 1;
     host_lock_leave(s_lock);
     snprintf(s_finds[i].mask, sizeof s_finds[i].mask, "%s", strcmp(mask, "*.*") == 0 ? "*" : mask);
-    s_finds[i].dir = host_os_dir_open(host);
-    int found = s_finds[i].dir && find_next(i, data);
+    int found, is_dir = 0;
+    int64_t size = 0;
+    if (strpbrk(mask, "*?")) {
+        s_finds[i].dir = host_os_dir_open(host);
+        found = find_next(i, data);
+    } else {
+        /* Nom exact : le fichier peut être dans le dossier de sauvegarde et non dans celui du jeu, comme le
+         * settings.dat de PES4 ; sa présence est donc cherchée par le même chemin que pour l'ouvrir. */
+        s_finds[i].dir = NULL;
+        host_port_map_path(abs, host, sizeof host);
+        found = host_os_stat(host, &is_dir, &size) == 0;
+        if (found) fill_find_data(data, mask, is_dir, size);
+    }
     host_log("  FindFirstFileA(\"%s\") -> %s", pattern, found ? "trouvé" : "rien");
     if (!found) {
         if (s_finds[i].dir) host_os_dir_close(s_finds[i].dir);
@@ -441,7 +453,7 @@ static void w_FindNextFileA(void) {
 
 static void w_FindClose(void) {
     int i = find_index(ARG(0));
-    if (i >= 0) { host_os_dir_close(s_finds[i].dir); s_finds[i].used = 0; }
+    if (i >= 0) { if (s_finds[i].dir) host_os_dir_close(s_finds[i].dir); s_finds[i].used = 0; }
     STDCALL_RET(1, i >= 0 ? PORT_TRUE : PORT_FALSE);
 }
 

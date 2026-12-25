@@ -148,6 +148,8 @@ Les sauvegardes et le fichier d'options sont créés dans `ux0:data/pes5/sauvega
 | L2 / R2 | surface tactile arrière, moitié gauche / moitié droite |
 | L3 / R3 | coins bas de l'écran tactile, à gauche / à droite |
 
+Pour changer les touches : Options, « Configuration des touches » (aussi dans la pause d'un match), puis ✕ sur la manette. Choisir la ligne à changer avec la croix, appuyer sur ✕, puis sur le nouveau bouton. Aller sur « OK » et appuyer sur ✕ pour finir ; « Standard » revient aux touches de départ. On peut aussi toucher les lignes à l'écran. « OK » ouvre ensuite l'écran des actions : pour échanger tir et passe courte, par exemple, appuyer sur ✕ sur la première, puis sur ✕ sur la seconde, et finir par « OK ».
+
 Pour quitter : « FERMER » dans le menu principal, puis « Oui ».
 
 ## Fichiers de réglage facultatifs

@@ -7,6 +7,7 @@
  *   - L2 / R2 : surface tactile arrière, moitié gauche / moitié droite ;
  *   - L3 / R3 : coins bas de l'écran tactile, à gauche / à droite (zones de 15 % de la
  *     largeur et 25 % de la hauteur, loin du jeu).
+ * Le reste de l'écran tactile sert de souris (host_os_pointer), pour les écrans qui en demandent une.
  * Le fichier ux0:data/pes5/tactile_arriere_off.txt (contenu sans importance) coupe la
  * surface arrière, si elle se déclenche en tenant la console. Le journal note la première
  * utilisation de chacune de ces quatre commandes. */
@@ -54,6 +55,23 @@ static void first_use(int k) {
     if (!seen[k]) { seen[k] = 1; host_log("Manette : première utilisation de %s", name[k]); }
 }
 
+/* Point touché sur l'écran : 0 à 1, et coin bas gauche (1) ou droit (2), réservés à L3 et R3. */
+static int ecran(const SceTouchReport *r, float *x, float *y) {
+    *x = rel(r->x, s_front.minAaX, s_front.maxAaX);
+    *y = rel(r->y, s_front.minAaY, s_front.maxAaY);
+    return *y < 0.75f ? 0 : *x < 0.15f ? 1 : *x > 0.85f ? 2 : 0;
+}
+
+/* Le doigt sur l'écran est la souris du jeu, bouton gauche enfoncé. */
+int host_os_pointer(float *u, float *v, uint32_t *buttons) {
+    SceTouchData t;
+    *buttons = 0;
+    if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1) <= 0) return 0;
+    for (uint32_t k = 0; k < t.reportNum && k < SCE_TOUCH_MAX_REPORT; k++)
+        if (ecran(&t.report[k], u, v) == 0) { *buttons = 1; return 1; }
+    return 0;
+}
+
 int host_pad_read(int i, HostPad *out) {
     memset(out, 0, sizeof *out);
     if (i != 0) return 0;
@@ -72,19 +90,25 @@ int host_pad_read(int i, HostPad *out) {
     out->ry = axis(c.ry, 1);
 
     SceTouchData t;
-    if (s_back_on && sceTouchPeek(SCE_TOUCH_PORT_BACK, &t, 1) > 0) {
-        for (uint32_t k = 0; k < t.reportNum && k < SCE_TOUCH_MAX_REPORT; k++) {
-            if (rel(t.report[k].x, s_back.minAaX, s_back.maxAaX) < 0.5f) { out->lt = 255; first_use(0); }
-            else { out->rt = 255; first_use(1); }
-        }
-    }
+    int doigt = 0;
     if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1) > 0) {
         for (uint32_t k = 0; k < t.reportNum && k < SCE_TOUCH_MAX_REPORT; k++) {
-            float x = rel(t.report[k].x, s_front.minAaX, s_front.maxAaX);
-            float y = rel(t.report[k].y, s_front.minAaY, s_front.maxAaY);
-            if (y < 0.75f) continue;
-            if (x < 0.15f) { out->buttons |= PAD_LS; first_use(2); }
-            else if (x > 0.85f) { out->buttons |= PAD_RS; first_use(3); }
+            float x, y;
+            int c = ecran(&t.report[k], &x, &y);
+            if (c == 0) doigt = 1;
+            else if (c == 1) { out->buttons |= PAD_LS; first_use(2); }
+            else { out->buttons |= PAD_RS; first_use(3); }
+        }
+    }
+    /* Qui touche l'écran d'une main tient la console de l'autre, un doigt souvent posé derrière :
+     * l'écran des touches y verrait L2 ou R2. La surface arrière attend d'avoir été relâchée. */
+    static int arriere_attend;
+    if (doigt) arriere_attend = 1;
+    if (s_back_on && sceTouchPeek(SCE_TOUCH_PORT_BACK, &t, 1) > 0) {
+        if (!doigt && t.reportNum == 0) arriere_attend = 0;
+        for (uint32_t k = 0; !arriere_attend && k < t.reportNum && k < SCE_TOUCH_MAX_REPORT; k++) {
+            if (rel(t.report[k].x, s_back.minAaX, s_back.maxAaX) < 0.5f) { out->lt = 255; first_use(0); }
+            else { out->rt = 255; first_use(1); }
         }
     }
     return 1;

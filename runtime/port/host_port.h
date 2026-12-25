@@ -32,6 +32,14 @@ void host_port_signal_event(uint32_t h);
 int  host_port_is_kernel_object(uint32_t h);
 void host_port_close_kernel_object(uint32_t h);
 uint32_t host_frame_count(void);
+/* Point de l'écran (0 à 1) -> point de l'image 4:3 du jeu (0 à 1, hors de ces bornes sur les côtés
+ * ajoutés par le 16/9). 0 tant que l'affichage n'est pas prêt. */
+int host_port_image_point(float u, float v, float *x, float *y);
+/* Écran « Réglages des touches » (host_port_touches.c) : attente d'un bouton, doigt ramené sur la
+ * ligne la plus proche, flèche menée par la manette. */
+int host_port_touches_attente(void);
+void host_port_touches_doigt(float *x, float *y);
+int host_port_touches_fleche(float *x, float *y, uint32_t *boutons);
 /* Chien de garde (host_port_kernel32.c) : inscription d'un thread qui exécute du code
  * du jeu (start : sa fonction ; 0 pour le thread principal), et démarrage. */
 void host_port_thread_register(uint32_t start);
