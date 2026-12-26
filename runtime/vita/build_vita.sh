@@ -101,7 +101,7 @@ arm-vita-eabi-size $OUT/$JEU.elf
 echo "Paquet .vpk..."
 vita-elf-create $OUT/$JEU.elf $OUT/$JEU.velf > /dev/null
 vita-make-fself -c $OUT/$JEU.velf $OUT/eboot.bin > /dev/null
-# Titre, identifiant et version (format XX.YY, v1.1 -> 01.10) : tools/pe2xrecomp/jeu.sh.
+# Titre, identifiant et version (format XX.YY, v1.2 -> 01.20) : tools/pe2xrecomp/jeu.sh.
 vita-mksfoex -s TITLE_ID=$ID_VITA -s APP_VER=$VERSION_VITA -d ATTRIBUTE2=12 "$TITRE_VITA" $OUT/param.sfo
 tools/venv/Scripts/python.exe -I runtime/vita/make_livearea.py $OUT/sce_sys $EXE $FOND
 vita-pack-vpk -s $OUT/param.sfo -b $OUT/eboot.bin \

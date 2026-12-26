@@ -7,7 +7,7 @@ JEU=${JEU:-pes5}
 W=work/$JEU
 case "$JEU" in
   pes5) EXE=game/PES5.exe; JDEF=""; WINMAIN=sub_00401010; JEU_NOM="Pro Evolution Soccer 5"
-        TITRE_VITA=ProEvoSoccer5; ID_VITA=PESV00005; VERSION_VITA=01.10; FOND=game/livearea_fond.png ;;
+        TITRE_VITA=ProEvoSoccer5; ID_VITA=PESV00005; VERSION_VITA=01.20; FOND=game/livearea_fond.png ;;
   pes3) EXE=work/pes3/pes3.exe; JDEF="-DJEU_PES3"; WINMAIN=sub_00402760; JEU_NOM="Pro Evolution Soccer 3"
         TITRE_VITA=ProEvoSoccer3; ID_VITA=PESV00003; VERSION_VITA=01.00; FOND=work/pes3/livearea_fond.png ;;
   pes4) EXE=work/pes4/pes4.exe; JDEF="-DJEU_PES4"; WINMAIN=sub_00401D20; JEU_NOM="Pro Evolution Soccer 4"

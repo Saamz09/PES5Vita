@@ -1,41 +1,44 @@
 # Changelog
 
-## Next version
+## v1.2 (26 December 2026)
 
-- Pro Evolution Soccer 4 (PC, 2004), as a third game, with `JEU=pes4`. It runs in 16:9 on PC, in French: full matches,
-  training, league, cup and Master League, with saves. On the Vita, a match runs at 57 to 58 fps (median) and keeps its
-  normal speed most of the time; it still freezes for up to half a second when a stoppage is skipped, while the game
-  moves every player to their place. This is experimental: it was made and tried with a single `PES4.exe`. See
-  `docs/pes4.md` (in French).
+- Pro Evolution Soccer 3 (PC, 2003) and Pro Evolution Soccer 4 (PC, 2004), as second and third games: the same tools
+  and runtime build either game, chosen with `JEU=pes3` or `JEU=pes4` (`JEU=pes5` is the default). Both are
+  experimental: each was made and tried with a single exe, in French, and `construire.sh` still builds PES 5 only. See
+  `docs/pes3.md` and `docs/pes4.md` (in French).
+  - PES 3 runs in 16:9 on PC and on the Vita, at 57 fps (median) in a match, at its normal speed. When the display
+    falls behind, it skips frames in every quality setting, instead of slowing the whole match down.
+  - PES 4 runs in 16:9 on PC (full matches, training, league, cup and Master League, with saves) and on the Vita, at
+    57 to 58 fps (median) in a match. It keeps its normal speed most of the time; it still freezes for up to half a
+    second when a stoppage is skipped, while the game moves every player to their place.
+- The buttons can be changed on the Vita, in all three games: the key settings screen only takes a mouse. The D-pad
+  now moves its pointer from line to line and ✕ clicks; the touch screen works too. "Standard" goes back to the Vita's
+  own layout. Swapping two actions was confirmed on the console in PES 4, and on PC in the three games.
+- The key settings screen shows the names of keys and buttons instead of question marks, in all three games.
 - In 16:9 menus, 2D elements that a game parks just outside the 4:3 picture to hide them are no longer drawn on the
   sides. This applies to all three games.
 - PES 4 and PES 5 only offer the languages whose files are in `dat/`. A missing language file no longer makes PES 4
   wait forever at startup.
-- The buttons can be changed on the Vita, in all three games: the key settings screen only takes a mouse. The D-pad
-  now moves its pointer from line to line and ✕ clicks; the touch screen works too. "Standard" goes back to the Vita's
-  own layout.
-- The key settings screen shows the names of keys and buttons instead of question marks, in all three games.
-- PC version: fixed a rare crash inside the graphics driver when a 3D model was drawn right after 2D elements, whose
-  smaller vertex arrays were still enabled. A crash now writes its call stack to the log.
-- Pro Evolution Soccer 3 (PC, 2003), as a second game: the same tools and runtime now build either game, chosen with
-  `JEU=pes3` (`JEU=pes5` is the default). It runs in 16:9 on PC and on the Vita. When the display falls behind, it
-  skips frames in every quality setting, instead of slowing the whole match down. This is experimental: it was made
-  and tried with a single `PES3.exe`, and `construire.sh` still builds PES 5 only. See `docs/pes3.md` (in French).
-- Pixel shaders compute in 16-bit precision on the Vita, for both games, to relieve the graphics chip; they fall back
-  to 32-bit if the console's compiler refuses them. The shaders are compiled again at the first launch.
-- Shorter pixel shaders for both games: color and alpha are computed together, values are only clamped when they can
-  leave 0–1, and the fog's color is added per vertex. The picture is the same, within one step out of 255 on a few
-  pixels. PES 3's pitch layers no longer use the alpha test, which only rejected invisible pixels there. In a PES 3
-  match on the Vita, the graphics chip went from 16.9 to 10.5 ms per frame, and the display from 46 to 57 fps (median).
+- Less work for the Vita's graphics chip, in all three games. PES 5 matches keep the speed they had in v1.1 (59.5 fps
+  median in a full match); PES 3 went from 46 to 57 fps.
+  - Pixel shaders compute in 16-bit precision, and fall back to 32-bit if the console's compiler refuses them.
+  - They are also shorter: color and alpha are computed together, values are only clamped when they can leave 0–1, and
+    the fog's color is added per vertex. The picture is the same, within one step out of 255 on a few pixels. PES 3's
+    pitch layers no longer use the alpha test, which only rejected invisible pixels there.
 - Faster texture uploads on the Vita: the small blurred copy kept for the sides of 16:9 still pictures no longer costs
   several divisions per pixel.
-- An empty `mesure_gpu.txt` in the data folder adds the graphics chip's time per frame to the Vita's log, comparing
-  several settings within the same match. On PC, `PES5_BILAN=frame,frame` lists what fills the screen in these frames,
-  and `PES5_COMPARE=n` draws one frame in 50 both with and without setting n, and logs the difference.
-- DirectMusic styles, motifs and segments, with complete DLS instruments, which PES 3 uses for its menu, match and
-  crowd sounds.
-- `PES5_VITE=n` speeds up the game clock in the PC version, to reach a match sooner when testing; `PES5_VITE=n@frame`
-  goes back to normal speed at that frame.
+- PC version: fixed a rare crash inside the graphics driver when a 3D model was drawn right after 2D elements, whose
+  smaller vertex arrays were still enabled. A crash now writes its call stack to the log.
+- Updating rebuilds the translated C once (about 15 minutes), because the translation tools changed; on the Vita, the
+  shaders are compiled again once, at the first launch, with pauses of a few seconds. The package carries the
+  release's version, 01.20.
+- For PES 3: DirectMusic styles, motifs and segments, with complete DLS instruments, which it uses for its menu, match
+  and crowd sounds.
+- For testing: an empty `mesure_gpu.txt` in the data folder adds the graphics chip's time per frame to the Vita's log,
+  comparing several settings within the same match. On PC, `PES5_BILAN=frame,frame` lists what fills the screen in
+  these frames, `PES5_COMPARE=n` draws one frame in 50 both with and without setting n, and logs the difference, and
+  `PES5_VITE=n` speeds up the game clock to reach a match sooner (`PES5_VITE=n@frame` goes back to normal speed at
+  that frame).
 
 ## v1.1 (15 December 2026)
 

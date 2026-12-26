@@ -660,6 +660,27 @@ Le code du jeu par image est maintenant plus court qu'en 4/3 avant ces changemen
 
 **Vérifications sur PC** : la chaîne de traduction refaite (découpage, `patch_c.py`, `x87_regs.py`, `regs_locaux.py`) redonne le C d'avant à ces six lignes près. Avec la sauvegarde de la Vita, la formation s'ouvre depuis le vestiaire et avant le coup d'envoi, et le match oppose AZ à Auxerre, chaque club avec ses maillots et son écusson.
 
+## PES 5 avec le code partagé (25 décembre 2026)
+
+Premier match de PES 5 sur la console depuis l'arrivée de PES 3 et de PES 4 : programmes de pixels courts et en 16 bits,
+touches modifiables, textures envoyées plus vite. Aucune erreur, sauvegarde écrite. Fenêtres de 300 images de plus de 100 dessins par
+image :
+
+| | v1.1 (15 décembre, plusieurs matchs) | Cette version (un match) |
+|---|---|---|
+| Images/s (médiane) | 59,9 | 59,5 |
+| Fenêtres sous 50 images/s | 16 % | 17 % |
+| Tours par seconde (médiane) | 59,9 | 60,0 |
+
+- **Shaders** : 34 programmes recompilés pendant cet essai, dont une attente de 10 s à l'entrée du match et six de 1,3 à 2,3 s
+  ensuite. Ils sont dans le cache pour les fois suivantes.
+- **Arrêts de calcul** : 22 images de 0,25 s ou plus, 0,33 s en médiane, 1,1 s au plus, comme avant (1,0 et 1,3 s au plus aux
+  essais des 7 et 15 décembre). Des calculs de distance et de direction entre joueurs (`0077CBD0`, `005B5410`, `005C8B20`) sont en
+  tête de l'ancien profil des images longues, comme dans PES 4, mais avec une part bien plus faible : environ 20 %.
+- **Scène à 17 images/s** : elle suit la fin du match, entre l'écriture des options et celle de la sauvegarde, et dure une
+  quinzaine de secondes. Aucun dessin par shader, mais 51 ms de dessins et 53 ms de calcul par image. L'écran affiché n'est pas
+  identifié.
+
 ## Matériel d'essai
 
 Il faut une Vita avec HENkaku/Enso (homebrew) et VitaShell pour installer le `.vpk`, ainsi que les données du jeu copiées sur la carte. L'émulateur Vita3K peut servir pour les premières étapes, mais ses performances ne disent rien de celles de la vraie console.

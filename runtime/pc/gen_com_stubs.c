@@ -187,6 +187,133 @@ const HostShim gen_stubs_IDirectMusicGraph[] = {
 const int gen_stubs_IDirectMusicGraph_count = 7;
 const int gen_stubs_IDirectMusicGraph_nargs[] = {2, 0, 0, 1, 4, 2, 1};
 
+static void stub_IDirectMusicSegment8_QueryInterface(void) { host_com_stub_hit("IDirectMusicSegment8::QueryInterface", 2); STDCALL_RET(3, 0x80004001u); }
+static void stub_IDirectMusicSegment8_AddRef(void) { STDCALL_RET(1, 1); }
+static void stub_IDirectMusicSegment8_Release(void) { STDCALL_RET(1, 0); }
+static void stub_IDirectMusicSegment8_GetLength(void) { host_com_stub_hit("IDirectMusicSegment8::GetLength", 1); STDCALL_RET(2, 0x80004001u); }
+static void stub_IDirectMusicSegment8_SetLength(void) { host_com_stub_hit("IDirectMusicSegment8::SetLength", 1); STDCALL_RET(2, 0x80004001u); }
+static void stub_IDirectMusicSegment8_GetRepeats(void) { host_com_stub_hit("IDirectMusicSegment8::GetRepeats", 1); STDCALL_RET(2, 0x80004001u); }
+static void stub_IDirectMusicSegment8_SetRepeats(void) { host_com_stub_hit("IDirectMusicSegment8::SetRepeats", 1); STDCALL_RET(2, 0x80004001u); }
+static void stub_IDirectMusicSegment8_GetDefaultResolution(void) { host_com_stub_hit("IDirectMusicSegment8::GetDefaultResolution", 1); STDCALL_RET(2, 0x80004001u); }
+static void stub_IDirectMusicSegment8_SetDefaultResolution(void) { host_com_stub_hit("IDirectMusicSegment8::SetDefaultResolution", 1); STDCALL_RET(2, 0x80004001u); }
+static void stub_IDirectMusicSegment8_GetTrack(void) { host_com_stub_hit("IDirectMusicSegment8::GetTrack", 4); STDCALL_RET(5, 0x80004001u); }
+static void stub_IDirectMusicSegment8_GetTrackGroup(void) { host_com_stub_hit("IDirectMusicSegment8::GetTrackGroup", 2); STDCALL_RET(3, 0x80004001u); }
+static void stub_IDirectMusicSegment8_InsertTrack(void) { host_com_stub_hit("IDirectMusicSegment8::InsertTrack", 2); STDCALL_RET(3, 0x80004001u); }
+static void stub_IDirectMusicSegment8_RemoveTrack(void) { host_com_stub_hit("IDirectMusicSegment8::RemoveTrack", 1); STDCALL_RET(2, 0x80004001u); }
+static void stub_IDirectMusicSegment8_InitPlay(void) { host_com_stub_hit("IDirectMusicSegment8::InitPlay", 3); STDCALL_RET(4, 0x80004001u); }
+static void stub_IDirectMusicSegment8_GetGraph(void) { host_com_stub_hit("IDirectMusicSegment8::GetGraph", 1); STDCALL_RET(2, 0x80004001u); }
+static void stub_IDirectMusicSegment8_SetGraph(void) { host_com_stub_hit("IDirectMusicSegment8::SetGraph", 1); STDCALL_RET(2, 0x80004001u); }
+static void stub_IDirectMusicSegment8_AddNotificationType(void) { host_com_stub_hit("IDirectMusicSegment8::AddNotificationType", 1); STDCALL_RET(2, 0x80004001u); }
+static void stub_IDirectMusicSegment8_RemoveNotificationType(void) { host_com_stub_hit("IDirectMusicSegment8::RemoveNotificationType", 1); STDCALL_RET(2, 0x80004001u); }
+static void stub_IDirectMusicSegment8_GetParam(void) { host_com_stub_hit("IDirectMusicSegment8::GetParam", 6); STDCALL_RET(7, 0x80004001u); }
+static void stub_IDirectMusicSegment8_SetParam(void) { host_com_stub_hit("IDirectMusicSegment8::SetParam", 5); STDCALL_RET(6, 0x80004001u); }
+static void stub_IDirectMusicSegment8_Clone(void) { host_com_stub_hit("IDirectMusicSegment8::Clone", 3); STDCALL_RET(4, 0x80004001u); }
+static void stub_IDirectMusicSegment8_SetStartPoint(void) { host_com_stub_hit("IDirectMusicSegment8::SetStartPoint", 1); STDCALL_RET(2, 0x80004001u); }
+static void stub_IDirectMusicSegment8_GetStartPoint(void) { host_com_stub_hit("IDirectMusicSegment8::GetStartPoint", 1); STDCALL_RET(2, 0x80004001u); }
+static void stub_IDirectMusicSegment8_SetLoopPoints(void) { host_com_stub_hit("IDirectMusicSegment8::SetLoopPoints", 2); STDCALL_RET(3, 0x80004001u); }
+static void stub_IDirectMusicSegment8_GetLoopPoints(void) { host_com_stub_hit("IDirectMusicSegment8::GetLoopPoints", 2); STDCALL_RET(3, 0x80004001u); }
+static void stub_IDirectMusicSegment8_SetPChannelsUsed(void) { host_com_stub_hit("IDirectMusicSegment8::SetPChannelsUsed", 2); STDCALL_RET(3, 0x80004001u); }
+static void stub_IDirectMusicSegment8_SetTrackConfig(void) { host_com_stub_hit("IDirectMusicSegment8::SetTrackConfig", 5); STDCALL_RET(6, 0x80004001u); }
+static void stub_IDirectMusicSegment8_GetAudioPathConfig(void) { host_com_stub_hit("IDirectMusicSegment8::GetAudioPathConfig", 1); STDCALL_RET(2, 0x80004001u); }
+static void stub_IDirectMusicSegment8_Compose(void) { host_com_stub_hit("IDirectMusicSegment8::Compose", 4); STDCALL_RET(5, 0x80004001u); }
+static void stub_IDirectMusicSegment8_Download(void) { host_com_stub_hit("IDirectMusicSegment8::Download", 1); STDCALL_RET(2, 0x80004001u); }
+static void stub_IDirectMusicSegment8_Unload(void) { host_com_stub_hit("IDirectMusicSegment8::Unload", 1); STDCALL_RET(2, 0x80004001u); }
+const HostShim gen_stubs_IDirectMusicSegment8[] = {
+    {"QueryInterface", stub_IDirectMusicSegment8_QueryInterface},
+    {"AddRef", stub_IDirectMusicSegment8_AddRef},
+    {"Release", stub_IDirectMusicSegment8_Release},
+    {"GetLength", stub_IDirectMusicSegment8_GetLength},
+    {"SetLength", stub_IDirectMusicSegment8_SetLength},
+    {"GetRepeats", stub_IDirectMusicSegment8_GetRepeats},
+    {"SetRepeats", stub_IDirectMusicSegment8_SetRepeats},
+    {"GetDefaultResolution", stub_IDirectMusicSegment8_GetDefaultResolution},
+    {"SetDefaultResolution", stub_IDirectMusicSegment8_SetDefaultResolution},
+    {"GetTrack", stub_IDirectMusicSegment8_GetTrack},
+    {"GetTrackGroup", stub_IDirectMusicSegment8_GetTrackGroup},
+    {"InsertTrack", stub_IDirectMusicSegment8_InsertTrack},
+    {"RemoveTrack", stub_IDirectMusicSegment8_RemoveTrack},
+    {"InitPlay", stub_IDirectMusicSegment8_InitPlay},
+    {"GetGraph", stub_IDirectMusicSegment8_GetGraph},
+    {"SetGraph", stub_IDirectMusicSegment8_SetGraph},
+    {"AddNotificationType", stub_IDirectMusicSegment8_AddNotificationType},
+    {"RemoveNotificationType", stub_IDirectMusicSegment8_RemoveNotificationType},
+    {"GetParam", stub_IDirectMusicSegment8_GetParam},
+    {"SetParam", stub_IDirectMusicSegment8_SetParam},
+    {"Clone", stub_IDirectMusicSegment8_Clone},
+    {"SetStartPoint", stub_IDirectMusicSegment8_SetStartPoint},
+    {"GetStartPoint", stub_IDirectMusicSegment8_GetStartPoint},
+    {"SetLoopPoints", stub_IDirectMusicSegment8_SetLoopPoints},
+    {"GetLoopPoints", stub_IDirectMusicSegment8_GetLoopPoints},
+    {"SetPChannelsUsed", stub_IDirectMusicSegment8_SetPChannelsUsed},
+    {"SetTrackConfig", stub_IDirectMusicSegment8_SetTrackConfig},
+    {"GetAudioPathConfig", stub_IDirectMusicSegment8_GetAudioPathConfig},
+    {"Compose", stub_IDirectMusicSegment8_Compose},
+    {"Download", stub_IDirectMusicSegment8_Download},
+    {"Unload", stub_IDirectMusicSegment8_Unload},
+};
+const int gen_stubs_IDirectMusicSegment8_count = 31;
+const int gen_stubs_IDirectMusicSegment8_nargs[] = {2, 0, 0, 1, 1, 1, 1, 1, 1, 4, 2, 2, 1, 3, 1, 1, 1, 1, 6, 5, 3, 1, 1, 2, 2, 2, 5, 1, 4, 1, 1};
+
+static void stub_IDirectMusicSegmentState8_QueryInterface(void) { host_com_stub_hit("IDirectMusicSegmentState8::QueryInterface", 2); STDCALL_RET(3, 0x80004001u); }
+static void stub_IDirectMusicSegmentState8_AddRef(void) { STDCALL_RET(1, 1); }
+static void stub_IDirectMusicSegmentState8_Release(void) { STDCALL_RET(1, 0); }
+static void stub_IDirectMusicSegmentState8_GetRepeats(void) { host_com_stub_hit("IDirectMusicSegmentState8::GetRepeats", 1); STDCALL_RET(2, 0x80004001u); }
+static void stub_IDirectMusicSegmentState8_GetSegment(void) { host_com_stub_hit("IDirectMusicSegmentState8::GetSegment", 1); STDCALL_RET(2, 0x80004001u); }
+static void stub_IDirectMusicSegmentState8_GetStartTime(void) { host_com_stub_hit("IDirectMusicSegmentState8::GetStartTime", 1); STDCALL_RET(2, 0x80004001u); }
+static void stub_IDirectMusicSegmentState8_GetSeek(void) { host_com_stub_hit("IDirectMusicSegmentState8::GetSeek", 1); STDCALL_RET(2, 0x80004001u); }
+static void stub_IDirectMusicSegmentState8_GetStartPoint(void) { host_com_stub_hit("IDirectMusicSegmentState8::GetStartPoint", 1); STDCALL_RET(2, 0x80004001u); }
+static void stub_IDirectMusicSegmentState8_SetTrackConfig(void) { host_com_stub_hit("IDirectMusicSegmentState8::SetTrackConfig", 5); STDCALL_RET(6, 0x80004001u); }
+static void stub_IDirectMusicSegmentState8_GetObjectInPath(void) { host_com_stub_hit("IDirectMusicSegmentState8::GetObjectInPath", 7); STDCALL_RET(8, 0x80004001u); }
+const HostShim gen_stubs_IDirectMusicSegmentState8[] = {
+    {"QueryInterface", stub_IDirectMusicSegmentState8_QueryInterface},
+    {"AddRef", stub_IDirectMusicSegmentState8_AddRef},
+    {"Release", stub_IDirectMusicSegmentState8_Release},
+    {"GetRepeats", stub_IDirectMusicSegmentState8_GetRepeats},
+    {"GetSegment", stub_IDirectMusicSegmentState8_GetSegment},
+    {"GetStartTime", stub_IDirectMusicSegmentState8_GetStartTime},
+    {"GetSeek", stub_IDirectMusicSegmentState8_GetSeek},
+    {"GetStartPoint", stub_IDirectMusicSegmentState8_GetStartPoint},
+    {"SetTrackConfig", stub_IDirectMusicSegmentState8_SetTrackConfig},
+    {"GetObjectInPath", stub_IDirectMusicSegmentState8_GetObjectInPath},
+};
+const int gen_stubs_IDirectMusicSegmentState8_count = 10;
+const int gen_stubs_IDirectMusicSegmentState8_nargs[] = {2, 0, 0, 1, 1, 1, 1, 1, 5, 7};
+
+static void stub_IDirectMusicStyle8_QueryInterface(void) { host_com_stub_hit("IDirectMusicStyle8::QueryInterface", 2); STDCALL_RET(3, 0x80004001u); }
+static void stub_IDirectMusicStyle8_AddRef(void) { STDCALL_RET(1, 1); }
+static void stub_IDirectMusicStyle8_Release(void) { STDCALL_RET(1, 0); }
+static void stub_IDirectMusicStyle8_GetBand(void) { host_com_stub_hit("IDirectMusicStyle8::GetBand", 2); STDCALL_RET(3, 0x80004001u); }
+static void stub_IDirectMusicStyle8_EnumBand(void) { host_com_stub_hit("IDirectMusicStyle8::EnumBand", 2); STDCALL_RET(3, 0x80004001u); }
+static void stub_IDirectMusicStyle8_GetDefaultBand(void) { host_com_stub_hit("IDirectMusicStyle8::GetDefaultBand", 1); STDCALL_RET(2, 0x80004001u); }
+static void stub_IDirectMusicStyle8_EnumMotif(void) { host_com_stub_hit("IDirectMusicStyle8::EnumMotif", 2); STDCALL_RET(3, 0x80004001u); }
+static void stub_IDirectMusicStyle8_GetMotif(void) { host_com_stub_hit("IDirectMusicStyle8::GetMotif", 2); STDCALL_RET(3, 0x80004001u); }
+static void stub_IDirectMusicStyle8_GetDefaultChordMap(void) { host_com_stub_hit("IDirectMusicStyle8::GetDefaultChordMap", 1); STDCALL_RET(2, 0x80004001u); }
+static void stub_IDirectMusicStyle8_EnumChordMap(void) { host_com_stub_hit("IDirectMusicStyle8::EnumChordMap", 2); STDCALL_RET(3, 0x80004001u); }
+static void stub_IDirectMusicStyle8_GetChordMap(void) { host_com_stub_hit("IDirectMusicStyle8::GetChordMap", 2); STDCALL_RET(3, 0x80004001u); }
+static void stub_IDirectMusicStyle8_GetTimeSignature(void) { host_com_stub_hit("IDirectMusicStyle8::GetTimeSignature", 1); STDCALL_RET(2, 0x80004001u); }
+static void stub_IDirectMusicStyle8_GetEmbellishmentLength(void) { host_com_stub_hit("IDirectMusicStyle8::GetEmbellishmentLength", 4); STDCALL_RET(5, 0x80004001u); }
+static void stub_IDirectMusicStyle8_GetTempo(void) { host_com_stub_hit("IDirectMusicStyle8::GetTempo", 1); STDCALL_RET(2, 0x80004001u); }
+static void stub_IDirectMusicStyle8_EnumPattern(void) { host_com_stub_hit("IDirectMusicStyle8::EnumPattern", 3); STDCALL_RET(4, 0x80004001u); }
+const HostShim gen_stubs_IDirectMusicStyle8[] = {
+    {"QueryInterface", stub_IDirectMusicStyle8_QueryInterface},
+    {"AddRef", stub_IDirectMusicStyle8_AddRef},
+    {"Release", stub_IDirectMusicStyle8_Release},
+    {"GetBand", stub_IDirectMusicStyle8_GetBand},
+    {"EnumBand", stub_IDirectMusicStyle8_EnumBand},
+    {"GetDefaultBand", stub_IDirectMusicStyle8_GetDefaultBand},
+    {"EnumMotif", stub_IDirectMusicStyle8_EnumMotif},
+    {"GetMotif", stub_IDirectMusicStyle8_GetMotif},
+    {"GetDefaultChordMap", stub_IDirectMusicStyle8_GetDefaultChordMap},
+    {"EnumChordMap", stub_IDirectMusicStyle8_EnumChordMap},
+    {"GetChordMap", stub_IDirectMusicStyle8_GetChordMap},
+    {"GetTimeSignature", stub_IDirectMusicStyle8_GetTimeSignature},
+    {"GetEmbellishmentLength", stub_IDirectMusicStyle8_GetEmbellishmentLength},
+    {"GetTempo", stub_IDirectMusicStyle8_GetTempo},
+    {"EnumPattern", stub_IDirectMusicStyle8_EnumPattern},
+};
+const int gen_stubs_IDirectMusicStyle8_count = 15;
+const int gen_stubs_IDirectMusicStyle8_nargs[] = {2, 0, 0, 2, 2, 1, 2, 2, 1, 2, 2, 1, 4, 1, 3};
+
 static void stub_IDirectMusicPort_QueryInterface(void) { host_com_stub_hit("IDirectMusicPort::QueryInterface", 2); STDCALL_RET(3, 0x80004001u); }
 static void stub_IDirectMusicPort_AddRef(void) { STDCALL_RET(1, 1); }
 static void stub_IDirectMusicPort_Release(void) { STDCALL_RET(1, 0); }
